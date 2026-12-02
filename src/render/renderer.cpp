@@ -1,10 +1,13 @@
 #include "renderer.hpp"
 #include "bitmap_font.hpp"
+#include "game/rules.hpp"
 #define STBI_ONLY_PNG
 #define STB_IMAGE_IMPLEMENTATION
 #include "stb_image.h"
 
 #include <array>
+#include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <fstream>
 #include <sstream>
@@ -85,6 +88,69 @@ void append_box(TerrainMesh& mesh, float x, float y, float width, float height,
   mesh.indices[4].insert(mesh.indices[4].end(), {base, static_cast<unsigned short>(base + 1),
       static_cast<unsigned short>(base + 2), static_cast<unsigned short>(base + 1),
       static_cast<unsigned short>(base + 3), static_cast<unsigned short>(base + 2)});
+}
+
+void append_surface_quad(TerrainMesh& mesh, const std::array<std::array<float, 3>, 4>& corners,
+                         std::array<float, 3> color) {
+  const auto base = static_cast<unsigned short>(mesh.vertices.size());
+  for (const auto& point : corners)
+    mesh.vertices.push_back({{point[0], point[1], point[2]}, {0, 0}, {0, 1, 0},
+                             {color[0], color[1], color[2]}});
+  mesh.indices[4].insert(mesh.indices[4].end(), {base, static_cast<unsigned short>(base + 1),
+      static_cast<unsigned short>(base + 2), static_cast<unsigned short>(base + 1),
+      static_cast<unsigned short>(base + 3), static_cast<unsigned short>(base + 2)});
+}
+
+void append_task_marker(TerrainMesh& mesh, float x, float y, float z, float radius,
+                        char terrain, bool highlighted) {
+  const std::array<float, 3> color = highlighted ? std::array<float, 3>{1.0f, 0.88f, 0.30f}
+      : terrain == 'F' ? std::array<float, 3>{0.31f, 0.92f, 0.41f}
+      : terrain == 'W' ? std::array<float, 3>{0.38f, 0.72f, 1.0f}
+                       : std::array<float, 3>{1.0f, 0.58f, 0.32f};
+  append_surface_quad(mesh, {{{x, y, z - radius}, {x + radius, y, z},
+                              {x - radius, y, z}, {x, y, z + radius}}}, color);
+}
+
+void append_contact_markers(TerrainMesh& mesh, HexCoord coord, const PlacementScore& score) {
+  constexpr float pi = 3.14159265358979323846f;
+  const float x = 1.7320508f * (coord.q + coord.r * 0.5f);
+  const float z = 1.5f * coord.r;
+  for (int direction = 0; direction < 6; ++direction) {
+    if (score.edges[direction] == 0) continue;
+    const float a = (direction + 0.5f) * pi / 3.0f;
+    const float b = (direction + 1.5f) * pi / 3.0f;
+    const auto point = [&](float angle, float radius) {
+      return std::array<float, 3>{x + radius * std::cos(angle), 0.54f,
+                                  z + radius * std::sin(angle)};
+    };
+    append_surface_quad(mesh, {{point(a, 0.78f), point(b, 0.78f),
+                                point(a, 0.92f), point(b, 0.92f)}},
+                        score.edges[direction] > 0
+                            ? std::array<float, 3>{0.31f, 0.95f, 0.45f}
+                            : std::array<float, 3>{1.0f, 0.36f, 0.31f});
+  }
+}
+
+void append_task_outline(TerrainMesh& mesh, float x, float y, float z) {
+  constexpr float pi = 3.14159265358979323846f;
+  const std::array<float, 3> gold{1.0f, 0.87f, 0.24f};
+  for (int edge = 0; edge < 6; ++edge) {
+    const float a = (edge + 0.5f) * pi / 3.0f;
+    const float b = (edge + 1.5f) * pi / 3.0f;
+    const auto point = [&](float angle, float radius) {
+      return std::array<float, 3>{x + radius * std::cos(angle), y,
+                                  z + radius * std::sin(angle)};
+    };
+    append_surface_quad(mesh, {{point(a, 0.82f), point(b, 0.82f),
+                                point(a, 1.04f), point(b, 1.04f)}}, gold);
+  }
+}
+
+std::string quest_name(const Quest& quest) {
+  const char* kind = quest.kind == QuestKind::Connection ? "LINK"
+      : quest.kind == QuestKind::Ring ? "RING"
+      : quest.shape == LayoutShape::Line ? "LINE" : "TRI";
+  return std::string(1, quest.terrain) + " " + kind;
 }
 }  // namespace
 
@@ -243,8 +309,9 @@ bool Renderer::init(const Mesh& mesh, const std::string& asset_dir, std::string&
   return true;
 }
 
-void Renderer::draw(const AppState& state, const NormalFlow& flow, const Camera& camera, int width, int height) {
-  if (state.screen == Screen::Normal) { draw_normal(flow, camera, width, height); return; }
+void Renderer::draw(const AppState& state, const NormalFlow& flow, const Camera& camera,
+                    int width, int height, float award_time) {
+  if (state.screen == Screen::Normal) { draw_normal(flow, camera, width, height, award_time); return; }
   if (width <= 0 || height <= 0) return;
   gl_.viewport(0, 0, width, height);
   gl_.clear_color(0.10f, 0.13f, 0.18f, 1.0f);
@@ -293,7 +360,8 @@ void Renderer::draw(const AppState& state, const NormalFlow& flow, const Camera&
 }
 
 void Renderer::shutdown() {
-  for (GpuMesh* gpu : {&board_gpu_, &current_gpu_, &next_gpu_, &hud_gpu_}) {
+  for (GpuMesh* gpu : {&board_gpu_, &current_gpu_, &next_gpu_, &marker_gpu_,
+                       &preview_marker_gpu_, &hud_gpu_}) {
     if (gpu->index) gl_.delete_buffers(1, &gpu->index);
     if (gpu->vertex) gl_.delete_buffers(1, &gpu->vertex);
     *gpu = {};
@@ -347,7 +415,8 @@ void Renderer::draw_mesh(const GpuMesh& mesh, bool textured) {
   }
 }
 
-void Renderer::draw_normal(const NormalFlow& flow, const Camera& camera, int width, int height) {
+void Renderer::draw_normal(const NormalFlow& flow, const Camera& camera, int width,
+                           int height, float award_time) {
   if (width <= 0 || height <= 0) return;
   gl_.viewport(0, 0, width, height);
   gl_.clear_color(0.08f, 0.12f, 0.16f, 1.0f);
@@ -356,6 +425,9 @@ void Renderer::draw_normal(const NormalFlow& flow, const Camera& camera, int wid
   gl_.use_program(terrain_program_);
   gl_.active_texture(GL_TEXTURE0);
   const GameSession* game = flow.game();
+  const bool legal = game && game->current() && game->can_place();
+  const PlacementScore preview_score = legal
+      ? score_placement(game->board(), game->cursor(), *game->current()) : PlacementScore{};
   const float f = 1.7320508f;
   const float aspect = static_cast<float>(width) / static_cast<float>(height);
   const Matrix projection = {f / aspect, 0, 0, 0, 0, f, 0, 0,
@@ -383,6 +455,16 @@ void Renderer::draw_normal(const NormalFlow& flow, const Camera& camera, int wid
   }
   if (game) {
     draw_mesh(board_gpu_, true);
+    TerrainMesh markers;
+    for (const PlacedTile& placed : game->board()) {
+      if (!placed.tile.quest || placed.tile.quest->completed) continue;
+      const float x = 1.7320508f * (placed.coord.q + placed.coord.r * 0.5f);
+      const float z = 1.5f * placed.coord.r;
+      append_task_marker(markers, x, 0.30f, z,
+                         game->highlight_tasks() ? 0.31f : 0.17f,
+                         placed.tile.quest->terrain, game->highlight_tasks());
+      if (game->highlight_tasks()) append_task_outline(markers, x, 0.32f, z);
+    }
     if (game->current() && flow.page() == NormalPage::Playing) {
       const HexCoord cursor = game->cursor();
       gl_.uniform3(terrain_offset_, 1.7320508f * (cursor.q + cursor.r * 0.5f),
@@ -391,9 +473,24 @@ void Renderer::draw_normal(const NormalFlow& flow, const Camera& camera, int wid
       if (game->can_place()) gl_.uniform3(terrain_tint_, 1.0f, 1.0f, 1.0f);
       else gl_.uniform3(terrain_tint_, 1.4f, 0.35f, 0.35f);
       draw_mesh(current_gpu_, true);
+      if (game->current()->quest)
+        append_task_marker(markers, 1.7320508f * (cursor.q + cursor.r * 0.5f),
+                           0.69f, 1.5f * cursor.r,
+                           game->highlight_tasks() ? 0.31f : 0.17f,
+                           game->current()->quest->terrain, game->highlight_tasks());
+      if (game->current()->quest && game->highlight_tasks())
+        append_task_outline(markers, 1.7320508f * (cursor.q + cursor.r * 0.5f),
+                            0.71f, 1.5f * cursor.r);
+      if (legal) append_contact_markers(markers, cursor, preview_score);
       gl_.uniform1(terrain_rotation_, 0.0f);
       gl_.uniform3(terrain_offset_, 0, 0, 0);
       gl_.uniform3(terrain_tint_, 1, 1, 1);
+    }
+    if (!markers.vertices.empty()) {
+      upload(marker_gpu_, markers);
+      gl_.uniform1(terrain_unlit_, 1.0f);
+      draw_mesh(marker_gpu_, false);
+      gl_.uniform1(terrain_unlit_, 0.0f);
     }
     if (game->next() && flow.page() == NormalPage::Playing) {
       const int panel = std::min(width / 3, height / 3);
@@ -413,6 +510,16 @@ void Renderer::draw_normal(const NormalFlow& flow, const Camera& camera, int wid
       const Matrix preview_mvp = multiply(preview_projection, preview.view_matrix());
       gl_.uniform_matrix(terrain_mvp_, 1, GL_FALSE, preview_mvp.data());
       draw_mesh(next_gpu_, true);
+      if (game->next()->quest) {
+        TerrainMesh preview_marker;
+        append_task_marker(preview_marker, 0, 0.30f, 0, 0.22f,
+                           game->next()->quest->terrain, true);
+        if (game->highlight_tasks()) append_task_outline(preview_marker, 0, 0.32f, 0);
+        upload(preview_marker_gpu_, preview_marker);
+        gl_.uniform1(terrain_unlit_, 1.0f);
+        draw_mesh(preview_marker_gpu_, false);
+        gl_.uniform1(terrain_unlit_, 0.0f);
+      }
       gl_.viewport(0, 0, width, height);
     }
   }
@@ -429,6 +536,25 @@ void Renderer::draw_normal(const NormalFlow& flow, const Camera& camera, int wid
     seed << "SEED " << std::setw(8) << std::setfill('0') << game->seed();
     line(seed.str(), -0.93f, 0.83f);
     line("LEFT " + std::to_string(game->remaining()), -0.93f, 0.69f);
+    const std::string score_text = "SCORE " + std::to_string(game->score());
+    line(score_text, 0.93f - score_text.size() * 6 * px, 0.83f, true);
+    int task_row = 0;
+    for (std::size_t i = 0; i < game->board().size(); ++i) {
+      const Quest* quest = game->board()[i].tile.quest
+          ? &*game->board()[i].tile.quest : nullptr;
+      if (!quest || quest->completed) continue;
+      const QuestProgress progress = quest_progress(game->board(), i);
+      line("TASK " + quest_name(*quest) + " " + std::to_string(progress.current) + "/" +
+           std::to_string(progress.goal), -0.93f, 0.39f - 0.13f * task_row++, true);
+    }
+    if (game->current() && game->current()->quest)
+      line("NOW " + quest_name(*game->current()->quest), -0.93f,
+           0.39f - 0.13f * task_row++, true);
+    if (game->next() && game->next()->quest)
+      line("NEXT " + quest_name(*game->next()->quest), -0.93f,
+           0.39f - 0.13f * task_row++, true);
+    if (task_row == 0 && flow.page() == NormalPage::Playing)
+      line("NO ACTIVE TASK", -0.93f, 0.39f);
   }
   line("RULES " + std::to_string(normal_rules_version), -0.93f, 0.55f);
   if (flow.page() == NormalPage::Entry) {
@@ -453,6 +579,20 @@ void Renderer::draw_normal(const NormalFlow& flow, const Camera& camera, int wid
     line("REPLACE GAME", -0.45f, 0.20f, true);
     line("A YES B BACK", -0.45f, -0.16f);
   } else if (flow.page() == NormalPage::Playing) {
+    line(game->highlight_tasks() ? "Y MARK ON" : "Y MARK OFF", -0.93f, 0.10f,
+         game->highlight_tasks());
+    if (legal)
+      line("MATCH " + std::to_string(preview_score.matches) + "/" +
+           std::to_string(preview_score.contacts) + " +" +
+           std::to_string(preview_score.total()), -0.93f, -0.48f);
+    else line("INVALID CELL", -0.93f, -0.48f);
+    if (game && award_time > 0.0f) {
+      const TurnAward& last = game->last_award();
+      line("EDGE +" + std::to_string(last.edge_points) + " COMPACT +" +
+           std::to_string(last.compact_points), -0.93f, -0.61f, true);
+      line("TASK +" + std::to_string(last.task_points) + " TILES +" +
+           std::to_string(last.bonus_tiles), -0.93f, -0.74f, true);
+    }
     line("A PLACE B PAUSE", -0.93f, -0.87f);
     if (game && game->next()) line("NEXT", 0.58f, -0.35f, true);
   } else if (flow.page() == NormalPage::Paused) {
@@ -461,6 +601,7 @@ void Renderer::draw_normal(const NormalFlow& flow, const Camera& camera, int wid
     line("MAIN MENU", -0.30f, -0.10f, flow.pause_selection() == 1);
   } else {
     line("FINISHED", -0.34f, 0.24f, true);
+    if (game) line("FINAL " + std::to_string(game->score()), -0.34f, 0.05f, true);
     line("A OR B BACK", -0.34f, -0.14f);
   }
   upload(hud_gpu_, hud);

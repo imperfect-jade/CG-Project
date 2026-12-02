@@ -26,13 +26,15 @@ int main() {
   assert(game.next()->template_index == 3);
   assert(game.draw_count() == 3 && game.remaining() == 19);
 
+  int reward_tiles = game.last_award().bonus_tiles;
   while (game.current()) {
     assert(game.can_place());
     assert(game.place());
+    reward_tiles += game.last_award().bonus_tiles;
   }
-  assert(game.board().size() == 21);
+  assert(game.board().size() == static_cast<std::size_t>(21 + reward_tiles));
   assert(game.remaining() == 0 && game.stock() == 0);
-  assert(game.draw_count() == 20);
+  assert(game.draw_count() == 20 + reward_tiles);
   assert(!game.place());
 
   GameSession repeat;

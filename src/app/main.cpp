@@ -75,15 +75,18 @@ int main(int argc, char** argv) {
   SDL_GameController* controller = nullptr;
   for (int i = 0; i < SDL_NumJoysticks(); ++i)
     if (SDL_IsGameController(i)) { controller = SDL_GameControllerOpen(i); break; }
-  // TRIMUI's mali SDL reports its physical A/B as SDL B/A.
+  // TRIMUI's mali SDL reports its physical A/B and X/Y in opposite order.
   const bool trimui_buttons = std::strcmp(SDL_GetCurrentVideoDriver(), "mali") == 0;
   AppState state;
   NormalFlow flow;
   Camera camera;
   std::array<HoldMotion, 4> camera_holds;
   float cursor_repeat = 0.0f;
+  float award_time = 0.0f;
   bool cursor_held = false;
-  auto enter_normal = [&] { flow.enter(); camera = {}; camera_holds = {}; cursor_held = false; };
+  auto enter_normal = [&] {
+    flow.enter(); camera = {}; camera_holds = {}; cursor_held = false; award_time = 0.0f;
+  };
   auto back = [&] {
     if (state.screen != Screen::Normal) { state.apply(Action::Back); return; }
     if (flow.page() == NormalPage::Entry) state.apply(Action::Back);
@@ -112,7 +115,9 @@ int main(int argc, char** argv) {
     } else if (flow.page() == NormalPage::ConfirmNew) {
       flow.confirm_new();
       camera = {};
-    } else if (flow.page() == NormalPage::Playing) flow.place();
+    } else if (flow.page() == NormalPage::Playing) {
+      if (flow.place()) award_time = 2.5f;
+    }
     else if (flow.page() == NormalPage::Paused) {
       if (flow.pause_confirm()) state.apply(Action::Back);
     } else flow.back();
@@ -153,6 +158,7 @@ int main(int argc, char** argv) {
           case SDLK_RIGHT: direction_key(1, 0); break;
           case SDLK_q: if (state.screen == Screen::Normal && flow.page() == NormalPage::Playing) flow.game()->rotate(-1); break;
           case SDLK_e: if (state.screen == Screen::Normal && flow.page() == NormalPage::Playing) flow.game()->rotate(1); break;
+          case SDLK_y: if (state.screen == Screen::Normal && flow.page() == NormalPage::Playing) flow.game()->toggle_task_highlight(); break;
           case SDLK_RETURN: case SDLK_SPACE: confirm(); break;
           case SDLK_ESCAPE: back(); break;
           default: break;
@@ -164,6 +170,10 @@ int main(int argc, char** argv) {
         const bool physical_b = button == (trimui_buttons ? SDL_CONTROLLER_BUTTON_A : SDL_CONTROLLER_BUTTON_B);
         if (physical_a) confirm();
         else if (physical_b || button == SDL_CONTROLLER_BUTTON_BACK || button == SDL_CONTROLLER_BUTTON_START) back();
+        else if (button == (trimui_buttons ? SDL_CONTROLLER_BUTTON_X : SDL_CONTROLLER_BUTTON_Y)) {
+          if (state.screen == Screen::Normal && flow.page() == NormalPage::Playing)
+            flow.game()->toggle_task_highlight();
+        }
         else {
           switch (button) {
             case SDL_CONTROLLER_BUTTON_DPAD_UP: direction_key(0, 1); break;
@@ -185,6 +195,7 @@ int main(int argc, char** argv) {
     const Uint32 tick = SDL_GetTicks();
     const float seconds = std::fmin((tick - last_tick) * 0.001f, 0.05f);
     last_tick = tick;
+    award_time = std::fmax(0.0f, award_time - seconds);
     if (state.screen == Screen::Normal && flow.page() == NormalPage::Playing) {
       const Uint8* keys = SDL_GetKeyboardState(nullptr);
       auto held = [&](SDL_Scancode key, SDL_GameControllerButton button) {
@@ -224,7 +235,7 @@ int main(int argc, char** argv) {
     }
     int width, height;
     SDL_GL_GetDrawableSize(window, &width, &height);
-    renderer.draw(state, flow, camera, width, height);
+    renderer.draw(state, flow, camera, width, height, award_time);
     if (smoke && get_error && get_error() != GL_NO_ERROR) {
       std::cerr << "GLES draw error\n"; result = 1; state.screen = Screen::Quit;
     }
@@ -233,10 +244,10 @@ int main(int argc, char** argv) {
       ++frames;
       if (frames == 1) confirm();
       if (frames == 2) flow.entry_confirm(12345678);
-      if (frames == 3) flow.place();
-      if (frames == 4) back();
-      if (frames == 5) { flow.pause_move(1); if (flow.pause_confirm()) state.apply(Action::Back); }
-      if (frames >= 6) state.screen = Screen::Quit;
+      if (frames >= 3 && frames <= 6 && flow.place()) award_time = 2.5f;
+      if (frames == 8) back();
+      if (frames == 9) { flow.pause_move(1); if (flow.pause_confirm()) state.apply(Action::Back); }
+      if (frames >= 10) state.screen = Screen::Quit;
     }
   }
   if (controller) SDL_GameControllerClose(controller);

@@ -4,10 +4,10 @@
 
 ## 负责的目录与接口
 
-- 主责：`src/game/`、`src/app/input_actions.*`、`src/app/normal_mode.*`、`src/app/hud.*`、`tests/test_hex_board.cpp`、`tests/test_quests.cpp`。
+- 主责：`src/game/`、`src/app/normal_flow.*` 与 Normal 输入、`tests/test_session.cpp`、`tests/test_rules.cpp`、`tests/test_quest_session.cpp`。
 - 与 A 共管：六边方向编号、地块边缘到三维扇区的映射、每边的邻接/匹配状态、候选位置和任务标记的可视化；接缝表现以 [美术资源与地块接缝规范](../ART_PIPELINE.md) 为准。
 - 与 C 共管：主菜单模式切换、普通模式存档数据、创作模式能复用的输入动作。
-- 公开类型建议：`HexCoord { q, r }`、`Tile { edges[6], rotation }`、`PlaceResult { accepted, score_delta }`、`GameSession`、`QuestSystem`。`GameSession::place(coord, rotation)` 是普通模式的唯一放置入口；UI 不直接改棋盘或分数。
+- 当前公开类型：`HexCoord { q, r }`、`Tile { edges[6], rotation, quest }`、`Quest`、`PlacementScore`、`TurnAward`、`GameSession`。候选坐标和旋转由 `GameSession` 持有，`GameSession::place()` 是普通模式的唯一放置入口；UI 不直接改棋盘或分数。
 
 六边坐标使用轴向坐标；相邻方向数组与边缘编号在头文件中固定。四类边缘 G/F/W/V 组成 12 个首版模板，旋转只改变边缘顺序与画面朝向，六次旋转必须恢复原状。任务标记独立于地形模板。所有随机内容由保存的种子生成，避免读档后地块/任务变化。
 

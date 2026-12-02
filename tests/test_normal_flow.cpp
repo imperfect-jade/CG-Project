@@ -57,4 +57,19 @@ int main() {
   assert(flow.page() == NormalPage::ConfirmNew && flow.game()->seed() == 0);
   flow.confirm_new();
   assert(flow.game()->seed() == 42 && flow.game()->remaining() == 20);
+
+  NormalFlow rewarded;
+  rewarded.enter();
+  rewarded.entry_confirm(1755);
+  bool continued_after_reward = false;
+  while (rewarded.page() == NormalPage::Playing) {
+    const int before = rewarded.game()->remaining();
+    assert(rewarded.place());
+    if (before == 1 && rewarded.game()->last_award().bonus_tiles == 3) {
+      assert(rewarded.page() == NormalPage::Playing);
+      continued_after_reward = true;
+      break;
+    }
+  }
+  assert(continued_after_reward);
 }

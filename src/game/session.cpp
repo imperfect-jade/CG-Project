@@ -1,4 +1,5 @@
 #include "session.hpp"
+#include "rules.hpp"
 
 #include <array>
 
@@ -22,32 +23,100 @@ std::uint64_t GameSession::next_random() {
   return z ^ (z >> 31);
 }
 
-Tile GameSession::draw_tile() {
-  constexpr std::uint64_t bound = 100;
-  constexpr std::uint64_t threshold = (0ULL - bound) % bound;
+int GameSession::roll(int bound) {
+  const std::uint64_t range = static_cast<std::uint64_t>(bound);
+  const std::uint64_t threshold = (0ULL - range) % range;
   std::uint64_t random;
   do { random = next_random(); } while (random < threshold);
-  const int roll = static_cast<int>(random % bound);
+  return static_cast<int>(random % range);
+}
+
+int GameSession::weighted_template(char required) {
+  int total = 0;
+  for (int i = 0; i < static_cast<int>(templates.size()); ++i) {
+    bool contains = required == '\0';
+    for (char edge : templates[i])
+      if (edge == required) contains = true;
+    if (contains) total += weights[i];
+  }
+  const int choice = roll(total);
   int cumulative = 0;
   for (int i = 0; i < static_cast<int>(templates.size()) - 1; ++i) {
-    cumulative += weights[i];
-    if (roll < cumulative) {
-      --stock_;
-      ++draw_count_;
-      return {templates[i], i, 0};
-    }
+    bool contains = required == '\0';
+    for (char edge : templates[i])
+      if (edge == required) contains = true;
+    if (contains) cumulative += weights[i];
+    if (choice < cumulative) return i;
   }
+  return static_cast<int>(templates.size()) - 1;
+}
+
+int GameSession::active_quest_count() const {
+  int count = 0;
+  for (const PlacedTile& placed : board_)
+    if (placed.tile.quest && !placed.tile.quest->completed) ++count;
+  if (current_ && current_->quest) ++count;
+  if (next_ && next_->quest) ++count;
+  return count;
+}
+
+int GameSession::shared_reserve_template() const {
+  bool forest = false, water = false, village = false, ring = false;
+  auto include = [&](const Quest& quest) {
+    if (quest.completed) return;
+    forest |= quest.terrain == 'F';
+    water |= quest.terrain == 'W';
+    village |= quest.terrain == 'V';
+    ring |= quest.kind == QuestKind::Ring;
+  };
+  for (const PlacedTile& placed : board_)
+    if (placed.tile.quest) include(*placed.tile.quest);
+  if (current_ && current_->quest) include(*current_->quest);
+  if (next_ && next_->quest) include(*next_->quest);
+  if (forest && water) return 7;
+  if (forest && village) return 8;
+  if (water && village) return 9;
+  if (forest) return ring ? 4 : 1;
+  if (water) return ring ? 5 : 2;
+  return ring ? 6 : 3;
+}
+
+Tile GameSession::draw_tile() {
   --stock_;
   ++draw_count_;
-  return {templates.back(), static_cast<int>(templates.size()) - 1, 0};
+  if (draw_count_ % quest_draw_interval == 0 && stock_ >= regular_quest_reserve &&
+      active_quest_count() < max_active_quests) {
+    const bool ring_available = stock_ >= ring_quest_reserve;
+    const int kind_roll = roll(ring_available ? 5 : 4);
+    const QuestKind kind = kind_roll < 2 ? QuestKind::Connection
+                           : kind_roll < 4 ? QuestKind::Layout : QuestKind::Ring;
+    const char target = "FWV"[roll(3)];
+    const LayoutShape shape = kind == QuestKind::Layout && roll(2) == 1
+        ? LayoutShape::Triangle : LayoutShape::Line;
+    const int mono_index = target == 'F' ? 1 : target == 'W' ? 2 : 3;
+    const int index = kind == QuestKind::Ring ? mono_index : weighted_template(target);
+    const int reserve = kind == QuestKind::Ring ? ring_quest_reserve : regular_quest_reserve;
+    if (reserve > reserved_count_) reserved_count_ = reserve;
+    return {templates[index], index, 0, Quest{kind, target, shape, false}};
+  }
+  int index;
+  if (reserved_count_ > 0) {
+    index = shared_reserve_template();
+    --reserved_count_;
+  } else index = weighted_template();
+  return {templates[index], index, 0};
 }
 
 void GameSession::new_game(std::uint32_t seed) {
   seed_ = seed;
   rng_state_ = seed;
   draw_count_ = 0;
-  stock_ = 20;
-  remaining_ = 20;
+  stock_ = initial_tile_stock;
+  remaining_ = initial_tile_stock;
+  score_ = 0;
+  last_award_ = {};
+  highlight_tasks_ = false;
+  reserved_count_ = 0;
   board_ = {{{0, 0}, {templates[0], 0, 0}}};
   cursor_ = {1, 0};
   current_ = draw_tile();
@@ -78,9 +147,19 @@ bool GameSession::can_place() const { return current_ && can_place_at(cursor_); 
 bool GameSession::place() {
   if (!can_place()) return false;
   const HexCoord placed_at = cursor_;
+  const PlacementScore placement = score_placement(board_, placed_at, *current_);
   board_.push_back({placed_at, *current_});
   --remaining_;
+  const QuestReward quest_reward = resolve_quests(board_);
+  last_award_ = {placement.edge_points, placement.compact_points,
+                 quest_reward.points, quest_reward.tiles};
+  score_ += last_award_.total_points();
+  stock_ += quest_reward.tiles;
+  remaining_ += quest_reward.tiles;
   current_ = next_;
+  next_.reset();
+  if (active_quest_count() == 0) reserved_count_ = 0;
+  if (!current_ && stock_ > 0) current_ = draw_tile();
   next_ = stock_ > 0 ? std::optional<Tile>(draw_tile()) : std::nullopt;
   if (current_) {
     for (int direction : {5, 0, 1, 2, 3, 4}) {
