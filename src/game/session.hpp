@@ -5,16 +5,17 @@
 #include <optional>
 #include <vector>
 
-constexpr int normal_rules_version = 2;
+constexpr int normal_rules_version = 3;
 
-enum class QuestKind { Connection, Layout, Ring };
-enum class LayoutShape { Line, Triangle };
+enum class QuestKind { Minimum, Exact };
+enum class QuestStatus { Active, Completed, Failed };
 
 struct Quest {
-  QuestKind kind = QuestKind::Connection;
+  QuestKind kind = QuestKind::Minimum;
   char terrain = 'F';
-  LayoutShape shape = LayoutShape::Line;
-  bool completed = false;
+  int target = 4;
+  QuestStatus status = QuestStatus::Active;
+  bool flag = false;
 };
 
 struct HexCoord {
@@ -40,8 +41,12 @@ struct TurnAward {
   int compact_points = 0;
   int task_points = 0;
   int bonus_tiles = 0;
-  int total_points() const { return edge_points + compact_points + task_points; }
+  int growth_points = 0;
+  int milestone_tiles = 0;
+  int total_points() const { return edge_points + compact_points + growth_points + task_points; }
 };
+
+struct TurnForecast;
 
 class GameSession {
  public:
@@ -51,6 +56,9 @@ class GameSession {
   int stock() const { return stock_; }
   int remaining() const { return remaining_; }
   int score() const { return score_; }
+  int completed_quests() const { return completed_quests_; }
+  int completed_flags() const { return completed_flags_; }
+  int completed_total() const { return completed_quests_ + completed_flags_; }
   const TurnAward& last_award() const { return last_award_; }
   bool highlight_tasks() const { return highlight_tasks_; }
   const std::vector<PlacedTile>& board() const { return board_; }
@@ -63,6 +71,7 @@ class GameSession {
   void toggle_task_highlight() { highlight_tasks_ = !highlight_tasks_; }
   bool can_place() const;
   bool place();
+  TurnForecast forecast() const;
 
  private:
   std::uint64_t next_random();
@@ -82,6 +91,10 @@ class GameSession {
   TurnAward last_award_{};
   bool highlight_tasks_ = false;
   int reserved_count_ = 0;
+  int next_quest_draw_ = 5;
+  int completed_quests_ = 0;
+  int completed_flags_ = 0;
+  std::array<int, 3> historical_max_{};
   std::vector<PlacedTile> board_;
   std::optional<Tile> current_;
   std::optional<Tile> next_;

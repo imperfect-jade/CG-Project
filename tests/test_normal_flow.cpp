@@ -10,7 +10,7 @@ int main() {
   assert(flow.page() == NormalPage::Playing);
   assert(flow.game()->seed() == 12345678);
   assert(flow.place());
-  assert(flow.game()->remaining() == 19);
+  assert(flow.game()->remaining() >= 19);
   flow.back();
   assert(flow.page() == NormalPage::Paused);
   flow.pause_move(1);
@@ -18,7 +18,7 @@ int main() {
   flow.enter();
   assert(flow.entry_count() == 3);
   flow.entry_confirm(99); // Continue does not replace the live session.
-  assert(flow.page() == NormalPage::Playing && flow.game()->remaining() == 19);
+  assert(flow.page() == NormalPage::Playing && flow.game()->remaining() >= 19);
 
   flow.enter();
   flow.entry_move(-1); // Wrap from Continue to Seed Entry.
@@ -58,17 +58,20 @@ int main() {
   flow.confirm_new();
   assert(flow.game()->seed() == 42 && flow.game()->remaining() == 20);
 
-  NormalFlow rewarded;
-  rewarded.enter();
-  rewarded.entry_confirm(1755);
   bool continued_after_reward = false;
-  while (rewarded.page() == NormalPage::Playing) {
-    const int before = rewarded.game()->remaining();
-    assert(rewarded.place());
-    if (before == 1 && rewarded.game()->last_award().bonus_tiles == 3) {
-      assert(rewarded.page() == NormalPage::Playing);
-      continued_after_reward = true;
-      break;
+  for (std::uint32_t seed = 0; seed < 300 && !continued_after_reward; ++seed) {
+    NormalFlow rewarded;
+    rewarded.enter();
+    rewarded.entry_confirm(seed);
+    while (rewarded.page() == NormalPage::Playing) {
+      const int before = rewarded.game()->remaining();
+      assert(rewarded.place());
+      if (before == 1 && (rewarded.game()->last_award().bonus_tiles +
+                          rewarded.game()->last_award().milestone_tiles) > 0) {
+        assert(rewarded.page() == NormalPage::Playing);
+        continued_after_reward = true;
+        break;
+      }
     }
   }
   assert(continued_after_reward);

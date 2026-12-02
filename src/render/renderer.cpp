@@ -147,10 +147,8 @@ void append_task_outline(TerrainMesh& mesh, float x, float y, float z) {
 }
 
 std::string quest_name(const Quest& quest) {
-  const char* kind = quest.kind == QuestKind::Connection ? "LINK"
-      : quest.kind == QuestKind::Ring ? "RING"
-      : quest.shape == LayoutShape::Line ? "LINE" : "TRI";
-  return std::string(1, quest.terrain) + " " + kind;
+  return std::string(1, quest.terrain) +
+      (quest.kind == QuestKind::Exact ? " = " : " >= ") + std::to_string(quest.target);
 }
 }  // namespace
 
@@ -426,8 +424,9 @@ void Renderer::draw_normal(const NormalFlow& flow, const Camera& camera, int wid
   gl_.active_texture(GL_TEXTURE0);
   const GameSession* game = flow.game();
   const bool legal = game && game->current() && game->can_place();
-  const PlacementScore preview_score = legal
-      ? score_placement(game->board(), game->cursor(), *game->current()) : PlacementScore{};
+  const TurnForecast forecast = legal ? game->forecast() : TurnForecast{};
+  const PlacementScore& preview_score = forecast.placement;
+  const RegionMap regions = game ? analyze_regions(game->board()) : RegionMap{};
   const float f = 1.7320508f;
   const float aspect = static_cast<float>(width) / static_cast<float>(height);
   const Matrix projection = {f / aspect, 0, 0, 0, 0, f, 0, 0,
@@ -456,14 +455,30 @@ void Renderer::draw_normal(const NormalFlow& flow, const Camera& camera, int wid
   if (game) {
     draw_mesh(board_gpu_, true);
     TerrainMesh markers;
-    for (const PlacedTile& placed : game->board()) {
-      if (!placed.tile.quest || placed.tile.quest->completed) continue;
+    for (std::size_t i=0;i<game->board().size();++i) {
+      const PlacedTile& placed=game->board()[i];
+      if (!placed.tile.quest || (placed.tile.quest->status != QuestStatus::Active &&
+                                !placed.tile.quest->flag)) continue;
       const float x = 1.7320508f * (placed.coord.q + placed.coord.r * 0.5f);
       const float z = 1.5f * placed.coord.r;
       append_task_marker(markers, x, 0.30f, z,
                          game->highlight_tasks() ? 0.31f : 0.17f,
                          placed.tile.quest->terrain, game->highlight_tasks());
       if (game->highlight_tasks()) append_task_outline(markers, x, 0.32f, z);
+    }
+    if (game->highlight_tasks()) {
+      for (std::size_t i=0;i<game->board().size();++i) {
+        const PlacedTile& placed=game->board()[i];
+        bool member=false;
+        for(std::size_t anchor=0;anchor<game->board().size();++anchor) {
+          const auto& marked=game->board()[anchor].tile.quest;
+          if(!marked || (marked->status!=QuestStatus::Active && !marked->flag)) continue;
+          member|=regions.region_for(i,marked->terrain)==regions.region_for(anchor,marked->terrain);
+        }
+        if(member) append_task_outline(markers,
+            1.7320508f*(placed.coord.q+placed.coord.r*0.5f),0.34f,
+            1.5f*placed.coord.r);
+      }
     }
     if (game->current() && flow.page() == NormalPage::Playing) {
       const HexCoord cursor = game->cursor();
@@ -538,23 +553,43 @@ void Renderer::draw_normal(const NormalFlow& flow, const Camera& camera, int wid
     line("LEFT " + std::to_string(game->remaining()), -0.93f, 0.69f);
     const std::string score_text = "SCORE " + std::to_string(game->score());
     line(score_text, 0.93f - score_text.size() * 6 * px, 0.83f, true);
-    int task_row = 0;
-    for (std::size_t i = 0; i < game->board().size(); ++i) {
-      const Quest* quest = game->board()[i].tile.quest
-          ? &*game->board()[i].tile.quest : nullptr;
-      if (!quest || quest->completed) continue;
-      const QuestProgress progress = quest_progress(game->board(), i);
-      line("TASK " + quest_name(*quest) + " " + std::to_string(progress.current) + "/" +
-           std::to_string(progress.goal), -0.93f, 0.39f - 0.13f * task_row++, true);
-    }
-    if (game->current() && game->current()->quest)
-      line("NOW " + quest_name(*game->current()->quest), -0.93f,
-           0.39f - 0.13f * task_row++, true);
     if (game->next() && game->next()->quest)
-      line("NEXT " + quest_name(*game->next()->quest), -0.93f,
-           0.39f - 0.13f * task_row++, true);
-    if (task_row == 0 && flow.page() == NormalPage::Playing)
-      line("NO ACTIVE TASK", -0.93f, 0.39f);
+      line("NEXT " + quest_name(*game->next()->quest), 0.50f, -0.48f, true);
+    for (std::size_t i=0;flow.page()==NormalPage::Playing &&
+                              i<=game->board().size();++i) {
+      const bool candidate=i==game->board().size();
+      const Quest* q=candidate
+          ? (game->current()&&game->current()->quest ? &*game->current()->quest : nullptr)
+          : (game->board()[i].tile.quest ? &*game->board()[i].tile.quest : nullptr);
+      if(!q || (q->status!=QuestStatus::Active && !q->flag)) continue;
+      QuestProgress p=candidate?QuestProgress{}
+          :quest_progress(game->board(),regions,i);
+      const QuestOutcome* outcome=nullptr;
+      if(legal) for(const auto& o:forecast.quests)
+        if(o.tile_index==i) {outcome=&o;break;}
+      const HexCoord c=candidate?game->cursor():game->board()[i].coord;
+      float x=1.7320508f*(c.q+c.r*0.5f),z=1.5f*c.r;
+      const float clip_x=mvp[0]*x+mvp[8]*z+mvp[12];
+      const float clip_y=mvp[1]*x+mvp[5]*0.9f+mvp[9]*z+mvp[13];
+      const float clip_w=mvp[3]*x+mvp[7]*0.9f+mvp[11]*z+mvp[15];
+      if(clip_w<=0) continue;
+      const float sx=clip_x/clip_w,sy=clip_y/clip_w;
+      if(sx<-0.95f||sx>0.85f||sy<-0.9f||sy>0.9f) continue;
+      const bool failed=outcome&&outcome->status==QuestStatus::Failed;
+      const bool done=outcome&&(outcome->new_completion||outcome->close_flag);
+      const std::array<float,3> bubble=failed?std::array<float,3>{0.9f,0.24f,0.20f}
+          :done?std::array<float,3>{0.22f,0.66f,0.30f}
+          :std::array<float,3>{0.12f,0.18f,0.20f};
+      append_box(hud,sx-0.04f,sy-0.017f,0.22f,0.083f,bubble);
+      std::string label=q->flag ? "F"+std::to_string(outcome?outcome->open_edges:p.open_edges)
+          :std::string(1,q->terrain)+(q->kind==QuestKind::Exact?"=":"+")
+              +std::to_string(outcome?outcome->remaining:
+                  (candidate?q->target:p.remaining));
+      append_text(hud,label,sx-0.025f,sy-0.005f,0.009f,white);
+      if(outcome && outcome->points)
+        append_text(hud,"+"+std::to_string(outcome->points)+
+            " T"+std::to_string(outcome->tiles),sx-0.025f,sy-0.065f,0.007f,gold);
+    }
   }
   line("RULES " + std::to_string(normal_rules_version), -0.93f, 0.55f);
   if (flow.page() == NormalPage::Entry) {
@@ -582,16 +617,26 @@ void Renderer::draw_normal(const NormalFlow& flow, const Camera& camera, int wid
     line(game->highlight_tasks() ? "Y MARK ON" : "Y MARK OFF", -0.93f, 0.10f,
          game->highlight_tasks());
     if (legal)
-      line("MATCH " + std::to_string(preview_score.matches) + "/" +
-           std::to_string(preview_score.contacts) + " +" +
-           std::to_string(preview_score.total()), -0.93f, -0.48f);
+      line("EDGE +" + std::to_string(preview_score.edge_points) +
+           " GROW +" + std::to_string(forecast.growth_points) +
+           " TASK +" + std::to_string(forecast.task_points), -0.93f, -0.48f);
     else line("INVALID CELL", -0.93f, -0.48f);
+    if (legal && forecast.placement.compact_points)
+      line("CRIT +20", -0.93f, -0.35f, true);
+    if (legal) for (const QuestOutcome& outcome : forecast.quests)
+      if (outcome.merged_flag) { line("FLAGS MERGE", -0.93f, -0.25f, true); break; }
+    if (legal && (forecast.task_tiles||forecast.milestone_tiles))
+      line("TILES +" + std::to_string(forecast.task_tiles) +
+           " MILE +" + std::to_string(forecast.milestone_tiles), -0.93f, -0.57f, true);
     if (game && award_time > 0.0f) {
       const TurnAward& last = game->last_award();
-      line("EDGE +" + std::to_string(last.edge_points) + " COMPACT +" +
-           std::to_string(last.compact_points), -0.93f, -0.61f, true);
-      line("TASK +" + std::to_string(last.task_points) + " TILES +" +
-           std::to_string(last.bonus_tiles), -0.93f, -0.74f, true);
+      line("EDGE +" + std::to_string(last.edge_points) + " GROW +" +
+           std::to_string(last.growth_points) + " TASK +" +
+           std::to_string(last.task_points), -0.93f, -0.69f, true);
+      line((last.compact_points?"CRIT +20 ":"") +
+           std::string("MILE +") + std::to_string(last.milestone_tiles) +
+           " TILES +" + std::to_string(last.bonus_tiles), -0.93f, -0.78f, true);
+      if (last.compact_points) line("CRIT +20", 0.19f, 0.44f, true);
     }
     line("A PLACE B PAUSE", -0.93f, -0.87f);
     if (game && game->next()) line("NEXT", 0.58f, -0.35f, true);
@@ -602,6 +647,9 @@ void Renderer::draw_normal(const NormalFlow& flow, const Camera& camera, int wid
   } else {
     line("FINISHED", -0.34f, 0.24f, true);
     if (game) line("FINAL " + std::to_string(game->score()), -0.34f, 0.05f, true);
+    if (game) line("TASKS " + std::to_string(game->completed_total()) +
+        " NUMBER " + std::to_string(game->completed_quests()) +
+        " FLAGS " + std::to_string(game->completed_flags()), -0.34f, -0.07f);
     line("A OR B BACK", -0.34f, -0.14f);
   }
   upload(hud_gpu_, hud);

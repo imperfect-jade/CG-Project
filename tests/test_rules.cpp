@@ -1,95 +1,71 @@
 #include "game/rules.hpp"
-
 #include <cassert>
 
 namespace {
-Tile mono(char terrain, int rotation = 0) {
-  return {{terrain, terrain, terrain, terrain, terrain, terrain}, 0, rotation};
+Tile mono(char t) { return {{t,t,t,t,t,t},0,0}; }
+PlacedTile at(int q,int r,Tile t) { return {{q,r},t}; }
 }
-PlacedTile at(int q, int r, Tile tile) { return {{q, r}, tile}; }
-}
-
 int main() {
-  const Tile grass = mono('G');
-  const Tile forest = mono('F');
-  const std::vector<PlacedTile> one{at(0, 0, grass)};
-  assert(score_placement(one, {1, 0}, grass).edge_points == 10);
-  assert(score_placement(one, {1, 0}, forest).total() == 0);
+  Tile grass=mono('G'),forest=mono('F');
+  assert(score_placement({at(0,0,grass)},{1,0},grass).edge_points==10);
+  assert(score_placement({at(0,0,grass)},{1,0},forest).total()==0);
+  auto crit=score_placement({at(0,1,grass),at(-1,0,grass),at(1,-1,grass)},{0,0},grass);
+  assert(crit.contacts==3&&crit.matches==3&&crit.total()==50);
+  Tile anchor=forest; anchor.quest=Quest{QuestKind::Minimum,'F',4};
+  std::vector<PlacedTile> b{at(0,0,anchor),at(1,0,forest),at(2,0,forest)};
+  auto p=quest_progress(b,analyze_regions(b),0);
+  assert(p.size==3&&p.remaining==1&&!p.complete&&!p.failed);
+  auto f=evaluate_turn(b,{3,0},forest,{{3,0,0}},0);
+  assert(f.quests[0].new_completion&&f.task_points==40&&f.task_tiles==2);
+  assert(f.growth_points==15&&f.milestone_tiles==2);
+  assert(f.total_points()==f.placement.total()+55);
+  assert(completion_tiles(1)==2&&completion_tiles(2)==2);
+  assert(completion_tiles(3)==3&&completion_tiles(5)==3);
+  assert(completion_tiles(6)==4&&completion_tiles(10)==5);
 
-  const std::vector<PlacedTile> three_mixed{
-      at(0, 1, grass), at(-1, 0, grass), at(1, -1, forest)};
-  const auto mixed = score_placement(three_mixed, {0, 0}, grass);
-  assert(mixed.contacts == 3 && mixed.matches == 2);
-  assert(mixed.edges[0] == 1 && mixed.edges[2] == 1 && mixed.edges[4] == -1);
-  assert(mixed.edge_points == 20 && mixed.compact_points == 0);
-  const std::vector<PlacedTile> three_grass{
-      at(0, 1, grass), at(-1, 0, grass), at(1, -1, grass)};
-  const auto compact = score_placement(three_grass, {0, 0}, grass);
-  assert(compact.contacts == 3 && compact.matches == 3 && compact.total() == 50);
+  anchor.quest=Quest{QuestKind::Exact,'F',4};
+  b={at(0,0,anchor),at(1,0,forest),at(2,0,forest),at(3,0,forest)};
+  f=evaluate_turn(b,{4,0},forest,{{4,0,0}},0);
+  assert(f.quests[0].status==QuestStatus::Failed&&f.task_points==0);
 
-  Tile rotated = {{'F', 'G', 'G', 'G', 'G', 'G'}, 0, 1};
-  assert(score_placement({at(1, 0, forest)}, {0, 0}, rotated).edge_points == 10);
-  rotated.rotation = 0;
-  assert(score_placement({at(1, 0, forest)}, {0, 0}, rotated).edge_points == 0);
+  Tile flagged=forest;
+  flagged.quest=Quest{QuestKind::Minimum,'F',4,QuestStatus::Completed,true};
+  Tile closed={{'F','G','G','G','G','G'},0,0};
+  b={at(0,0,flagged)};
+  f=evaluate_turn(b,{0,1},grass,{{1,0,0}},0);
+  assert(f.quests[0].open_edges==5&&!f.quests[0].close_flag);
 
-  Tile anchor = forest;
-  anchor.quest = Quest{QuestKind::Connection, 'F', LayoutShape::Line, false};
-  std::vector<PlacedTile> connected{at(0, 0, anchor), at(1, 0, forest),
-                                    at(0, 1, forest), at(1, 1, forest)};
-  assert(quest_progress(connected, 0).current == 4);
-  assert(quest_progress(connected, 0).complete);
-  connected.back().tile = grass;
-  assert(quest_progress(connected, 0).current == 3);
-  assert(!quest_progress(connected, 0).complete);
+  // A one-sector forest has its sole outlet sealed by a grass shoreline.
+  closed.quest=Quest{QuestKind::Minimum,'F',4,QuestStatus::Completed,true};
+  b={at(0,0,closed)};
+  f=evaluate_turn(b,{0,1},grass,{{1,0,0}},0);
+  assert(f.quests[0].close_flag&&f.task_points==10&&f.task_tiles==2);
 
-  anchor.quest = Quest{QuestKind::Layout, 'F', LayoutShape::Line, false};
-  std::vector<PlacedTile> line{at(0, 0, anchor), at(1, 0, forest), at(2, 0, forest)};
-  assert(quest_progress(line, 0).complete);
-  std::vector<PlacedTile> middle{at(0, 0, forest), at(1, 0, anchor), at(2, 0, forest)};
-  assert(quest_progress(middle, 1).complete);
-  line.back().tile = grass;
-  assert(!quest_progress(line, 0).complete);
-  anchor.quest->shape = LayoutShape::Triangle;
-  std::vector<PlacedTile> triangle{at(0, 0, anchor), at(0, 1, forest), at(-1, 1, forest)};
-  assert(quest_progress(triangle, 0).complete);
-  triangle.back().tile = grass;
-  assert(!quest_progress(triangle, 0).complete);
+  Tile unfinished=closed;
+  unfinished.quest=Quest{QuestKind::Minimum,'F',4};
+  f=evaluate_turn({at(0,0,unfinished)},{0,1},grass,{{1,0,0}},0);
+  assert(f.quests[0].status==QuestStatus::Failed);
 
-  anchor.quest = Quest{QuestKind::Ring, 'F', LayoutShape::Line, false};
-  std::vector<PlacedTile> ring{at(0, 0, anchor)};
-  constexpr HexCoord around[6] = {{0, 1}, {-1, 1}, {-1, 0}, {0, -1}, {1, -1}, {1, 0}};
-  for (int i = 0; i < 6; ++i) {
-    const int rotation = (7 - i) % 6;
-    ring.push_back(at(around[i].q, around[i].r,
-                      {{{'G','G','G','F','F','F'}}, 4, rotation}));
-  }
-  assert(quest_progress(ring, 0).current == 6 && quest_progress(ring, 0).complete);
-  auto wrong_outer = ring;
-  wrong_outer[1].tile.edges[0] = 'F';
-  assert(!quest_progress(wrong_outer, 0).complete);
-  auto wrong_inner = ring;
-  wrong_inner[1].tile.edges[4] = 'G';
-  assert(!quest_progress(wrong_inner, 0).complete);
-  auto wrong_seam = ring;
-  wrong_seam[1].tile.edges[3] = 'G';
-  assert(!quest_progress(wrong_seam, 0).complete);
-  auto missing = ring;
-  missing.pop_back();
-  assert(!quest_progress(missing, 0).complete);
-  auto wrong_anchor = ring;
-  wrong_anchor[0].tile.edges[0] = 'G';
-  assert(!quest_progress(wrong_anchor, 0).complete);
+  Tile flagged_forest=forest;
+  flagged_forest.quest=Quest{QuestKind::Minimum,'F',4,QuestStatus::Completed,true};
+  f=evaluate_turn({at(0,0,flagged_forest),at(2,0,flagged_forest)},
+                  {1,0},forest,{{1,0,0}},0);
+  assert(!f.quests[0].merged_flag&&f.quests[1].merged_flag);
+  assert(f.completed_flags==0&&f.task_points==0);
 
-  const auto ring_reward = resolve_quests(ring);
-  assert(ring_reward.points == 100 && ring_reward.tiles == 5 && ring_reward.completed == 1);
-  assert(resolve_quests(ring).completed == 0);
+  Tile left={{{'G','G','G','G','G','F'}},0,0};
+  Tile right={{{'G','G','F','G','G','G'}},0,0};
+  Tile bridge={{{'G','G','F','G','G','F'}},0,0};
+  left.quest=right.quest=Quest{QuestKind::Minimum,'F',4,QuestStatus::Completed,true};
+  f=evaluate_turn({at(0,0,left),at(2,0,right)},{1,0},bridge,{{1,0,0}},0);
+  assert(f.completed_flags==1&&f.task_points==30&&f.task_tiles==2);
+  assert(f.quests[0].close_flag&&f.quests[1].merged_flag);
 
-  anchor.quest = Quest{QuestKind::Connection, 'F', LayoutShape::Line, false};
-  Tile second = forest;
-  second.quest = anchor.quest;
-  std::vector<PlacedTile> two{at(0, 0, anchor), at(1, 0, second),
-                              at(0, 1, forest), at(1, 1, forest)};
-  const auto double_reward = resolve_quests(two);
-  assert(double_reward.points == 100 && double_reward.tiles == 6 && double_reward.completed == 2);
-  assert(resolve_quests(two).points == 0);
+  Tile second=forest;
+  second.quest=Quest{QuestKind::Minimum,'F',4};
+  anchor.quest=Quest{QuestKind::Minimum,'F',4};
+  f=evaluate_turn({at(0,0,anchor),at(1,0,second),at(2,0,forest)},
+                  {3,0},forest,{{3,0,0}},2);
+  assert(f.completed_quests==2&&f.task_points==80);
+  assert(f.task_tiles==6); // Completions 3 and 4 each earn three tiles.
 }

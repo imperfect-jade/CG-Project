@@ -2,6 +2,7 @@
 #include "rules.hpp"
 
 #include <array>
+#include <algorithm>
 
 namespace {
 constexpr std::array<HexCoord, 6> neighbors{{{0, 1}, {-1, 1}, {-1, 0}, {0, -1}, {1, -1}, {1, 0}}};
@@ -54,20 +55,19 @@ int GameSession::weighted_template(char required) {
 int GameSession::active_quest_count() const {
   int count = 0;
   for (const PlacedTile& placed : board_)
-    if (placed.tile.quest && !placed.tile.quest->completed) ++count;
-  if (current_ && current_->quest) ++count;
-  if (next_ && next_->quest) ++count;
+    if (placed.tile.quest && placed.tile.quest->status == QuestStatus::Active) ++count;
+  if (current_ && current_->quest && current_->quest->status == QuestStatus::Active) ++count;
+  if (next_ && next_->quest && next_->quest->status == QuestStatus::Active) ++count;
   return count;
 }
 
 int GameSession::shared_reserve_template() const {
-  bool forest = false, water = false, village = false, ring = false;
+  bool forest = false, water = false, village = false;
   auto include = [&](const Quest& quest) {
-    if (quest.completed) return;
+    if (quest.status != QuestStatus::Active) return;
     forest |= quest.terrain == 'F';
     water |= quest.terrain == 'W';
     village |= quest.terrain == 'V';
-    ring |= quest.kind == QuestKind::Ring;
   };
   for (const PlacedTile& placed : board_)
     if (placed.tile.quest) include(*placed.tile.quest);
@@ -76,28 +76,25 @@ int GameSession::shared_reserve_template() const {
   if (forest && water) return 7;
   if (forest && village) return 8;
   if (water && village) return 9;
-  if (forest) return ring ? 4 : 1;
-  if (water) return ring ? 5 : 2;
-  return ring ? 6 : 3;
+  if (forest) return 1;
+  if (water) return 2;
+  return 3;
 }
 
 Tile GameSession::draw_tile() {
   --stock_;
   ++draw_count_;
-  if (draw_count_ % quest_draw_interval == 0 && stock_ >= regular_quest_reserve &&
-      active_quest_count() < max_active_quests) {
-    const bool ring_available = stock_ >= ring_quest_reserve;
-    const int kind_roll = roll(ring_available ? 5 : 4);
-    const QuestKind kind = kind_roll < 2 ? QuestKind::Connection
-                           : kind_roll < 4 ? QuestKind::Layout : QuestKind::Ring;
+  if (draw_count_ >= next_quest_draw_ && active_quest_count() < max_active_quests) {
+    const QuestKind kind = roll(10) < 7 ? QuestKind::Minimum : QuestKind::Exact;
     const char target = "FWV"[roll(3)];
-    const LayoutShape shape = kind == QuestKind::Layout && roll(2) == 1
-        ? LayoutShape::Triangle : LayoutShape::Line;
-    const int mono_index = target == 'F' ? 1 : target == 'W' ? 2 : 3;
-    const int index = kind == QuestKind::Ring ? mono_index : weighted_template(target);
-    const int reserve = kind == QuestKind::Ring ? ring_quest_reserve : regular_quest_reserve;
-    if (reserve > reserved_count_) reserved_count_ = reserve;
-    return {templates[index], index, 0, Quest{kind, target, shape, false}};
+    const int target_size = kind == QuestKind::Exact ? 4 + roll(3)
+        : std::max(4, analyze_regions(board_).max_size(target) + 2 + roll(3));
+    if (stock_ >= target_size - 1) {
+      next_quest_draw_ = draw_count_ + 4 + roll(3);
+      reserved_count_ = std::max(reserved_count_, target_size - 1);
+      const int index = weighted_template(target);
+      return {templates[index], index, 0, Quest{kind, target, target_size}};
+    }
   }
   int index;
   if (reserved_count_ > 0) {
@@ -117,6 +114,9 @@ void GameSession::new_game(std::uint32_t seed) {
   last_award_ = {};
   highlight_tasks_ = false;
   reserved_count_ = 0;
+  completed_quests_ = completed_flags_ = 0;
+  historical_max_ = {};
+  next_quest_draw_ = 4 + roll(3);
   board_ = {{{0, 0}, {templates[0], 0, 0}}};
   cursor_ = {1, 0};
   current_ = draw_tile();
@@ -144,18 +144,49 @@ bool GameSession::can_place_at(HexCoord coord) const {
 
 bool GameSession::can_place() const { return current_ && can_place_at(cursor_); }
 
+TurnForecast GameSession::forecast() const {
+  return can_place() ? evaluate_turn(board_, cursor_, *current_, historical_max_, completed_total())
+                     : TurnForecast{};
+}
+
 bool GameSession::place() {
   if (!can_place()) return false;
+  const TurnForecast predicted = forecast();
   const HexCoord placed_at = cursor_;
-  const PlacementScore placement = score_placement(board_, placed_at, *current_);
   board_.push_back({placed_at, *current_});
+  for (const QuestOutcome& outcome : predicted.quests) {
+    Quest& quest = *board_[outcome.tile_index].tile.quest;
+    quest.status = outcome.status;
+    if (outcome.close_flag || outcome.merged_flag) quest.flag = false;
+  }
+  const RegionMap after = analyze_regions(board_);
   --remaining_;
-  const QuestReward quest_reward = resolve_quests(board_);
-  last_award_ = {placement.edge_points, placement.compact_points,
-                 quest_reward.points, quest_reward.tiles};
+  last_award_ = {predicted.placement.edge_points, predicted.placement.compact_points,
+                 predicted.task_points, predicted.task_tiles,
+                 predicted.growth_points, predicted.milestone_tiles};
+  for (char terrain : {'F', 'W', 'V'}) {
+    const int slot = terrain == 'F' ? 0 : terrain == 'W' ? 1 : 2;
+    historical_max_[slot] = std::max(historical_max_[slot], after.max_size(terrain));
+  }
+  completed_quests_ += predicted.completed_quests;
+  completed_flags_ += predicted.completed_flags;
+  for (const QuestOutcome& outcome : predicted.quests) {
+    if (!outcome.new_completion ||
+        board_[outcome.tile_index].tile.quest->flag ||
+        outcome.tile_index >= board_.size()) continue;
+    const Quest& quest = *board_[outcome.tile_index].tile.quest;
+    const int id = after.region_for(outcome.tile_index, quest.terrain);
+    if (id < 0 || after.regions[id].open_edges == 0) continue;
+    bool flagged = false;
+    for (std::size_t i = 0; i < board_.size(); ++i)
+      if (board_[i].tile.quest && board_[i].tile.quest->flag &&
+          board_[i].tile.quest->terrain == quest.terrain &&
+          after.region_for(i, quest.terrain) == id) flagged = true;
+    if (!flagged && roll(2) == 0) board_[outcome.tile_index].tile.quest->flag = true;
+  }
   score_ += last_award_.total_points();
-  stock_ += quest_reward.tiles;
-  remaining_ += quest_reward.tiles;
+  stock_ += last_award_.bonus_tiles + last_award_.milestone_tiles;
+  remaining_ += last_award_.bonus_tiles + last_award_.milestone_tiles;
   current_ = next_;
   next_.reset();
   if (active_quest_count() == 0) reserved_count_ = 0;
