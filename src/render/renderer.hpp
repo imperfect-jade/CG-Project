@@ -2,7 +2,8 @@
 #include "app/app_state.hpp"
 #include "scene/hex_mesh.hpp"
 #include "scene/camera.hpp"
-#include "game/normal_demo.hpp"
+#include "app/normal_flow.hpp"
+#include "scene/terrain_mesh.hpp"
 
 #include <SDL.h>
 #include "gles.hpp"
@@ -11,8 +12,8 @@
 
 class Renderer {
  public:
-  bool init(const Mesh& mesh, const Mesh& task_mesh, const std::string& asset_dir, std::string& error);
-  void draw(const AppState& state, const NormalDemo& demo, const Camera& camera, int width, int height);
+  bool init(const Mesh& mesh, const std::string& asset_dir, std::string& error);
+  void draw(const AppState& state, const NormalFlow& flow, const Camera& camera, int width, int height);
   void shutdown();
 
  private:
@@ -46,17 +47,41 @@ class Renderer {
     decltype(&glDeleteBuffers) delete_buffers{};
     decltype(&glDeleteShader) delete_shader{};
     decltype(&glDeleteProgram) delete_program{};
+    decltype(&glGenTextures) gen_textures{};
+    decltype(&glBindTexture) bind_texture{};
+    decltype(&glTexImage2D) tex_image{};
+    decltype(&glTexParameteri) tex_parameter{};
+    decltype(&glDeleteTextures) delete_textures{};
+    decltype(&glActiveTexture) active_texture{};
+    decltype(&glUniform1i) uniform1i{};
+    decltype(&glDisable) disable{};
+    decltype(&glScissor) scissor{};
   } gl_;
+  struct GpuMesh {
+    GLuint vertex = 0;
+    GLuint index = 0;
+    std::array<GLsizei, 5> start{};
+    std::array<GLsizei, 5> count{};
+  };
+  void upload(GpuMesh& gpu, const TerrainMesh& mesh);
+  void draw_mesh(const GpuMesh& mesh, bool textured);
+  void draw_normal(const NormalFlow& flow, const Camera& camera, int width, int height);
   GLuint program_ = 0;
   GLuint vertex_buffer_ = 0;
   GLuint index_buffer_ = 0;
   GLsizei index_count_ = 0;
-  GLsizei task_index_start_ = 0;
-  GLsizei task_index_count_ = 0;
-  std::array<GLsizei, 8> label_start_{};
-  std::array<GLsizei, 8> label_count_{};
+  std::array<GLsizei, 5> label_start_{};
+  std::array<GLsizei, 5> label_count_{};
   GLint mvp_location_ = -1;
   GLint offset_location_ = -1;
   GLint tint_location_ = -1;
   GLint rotation_location_ = -1;
+  GLuint terrain_program_ = 0;
+  std::array<GLuint, 4> textures_{};
+  GpuMesh board_gpu_, current_gpu_, next_gpu_, hud_gpu_;
+  std::size_t cached_board_size_ = 0;
+  int cached_draw_count_ = -1;
+  std::uint32_t cached_seed_ = 0;
+  GLint terrain_mvp_ = -1, terrain_offset_ = -1, terrain_rotation_ = -1;
+  GLint terrain_tint_ = -1, terrain_textured_ = -1, terrain_unlit_ = -1;
 };

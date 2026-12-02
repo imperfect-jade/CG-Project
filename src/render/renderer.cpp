@@ -1,9 +1,14 @@
 #include "renderer.hpp"
+#include "bitmap_font.hpp"
+#define STBI_ONLY_PNG
+#define STB_IMAGE_IMPLEMENTATION
+#include "stb_image.h"
 
 #include <array>
 #include <cstddef>
 #include <fstream>
 #include <sstream>
+#include <iomanip>
 
 namespace {
 using Matrix = std::array<float, 16>;
@@ -24,36 +29,12 @@ std::string read_file(const std::string& path) {
   return content.str();
 }
 
-std::array<const char*, 7> glyph(char c) {
-  switch (c) {
-    case 'A': return {".###.","#...#","#...#","#####","#...#","#...#","#...#"};
-    case 'B': return {"####.","#...#","#...#","####.","#...#","#...#","####."};
-    case 'C': return {".####","#....","#....","#....","#....","#....",".####"};
-    case 'D': return {"####.","#...#","#...#","#...#","#...#","#...#","####."};
-    case 'E': return {"#####","#....","#....","####.","#....","#....","#####"};
-    case 'I': return {"#####","..#..","..#..","..#..","..#..","..#..","#####"};
-    case 'K': return {"#...#","#..#.","#.#..","##...","#.#..","#..#.","#...#"};
-    case 'L': return {"#....","#....","#....","#....","#....","#....","#####"};
-    case 'M': return {"#...#","##.##","#.#.#","#.#.#","#...#","#...#","#...#"};
-    case 'N': return {"#...#","##..#","#.#.#","#..##","#...#","#...#","#...#"};
-    case 'O': return {".###.","#...#","#...#","#...#","#...#","#...#",".###."};
-    case 'P': return {"####.","#...#","#...#","####.","#....","#....","#...."};
-    case 'R': return {"####.","#...#","#...#","####.","#.#..","#..#.","#...#"};
-    case 'S': return {".####","#....","#....",".###.","....#","....#","####."};
-    case 'T': return {"#####","..#..","..#..","..#..","..#..","..#..","..#.."};
-    case 'V': return {"#...#","#...#","#...#","#...#","#...#",".#.#.","..#.."};
-    case 'X': return {"#...#","#...#",".#.#.","..#..",".#.#.","#...#","#...#"};
-    case 'Y': return {"#...#","#...#",".#.#.","..#..","..#..","..#..","..#.."};
-    default: return {".....",".....",".....",".....",".....",".....","....."};
-  }
-}
-
 void append_label(Mesh& mesh, const char* word, float center_x, float bottom_y) {
   const std::size_t length = std::char_traits<char>::length(word);
   const float pixel = 0.011f;
   const float left = center_x - static_cast<float>(length * 6 - 1) * pixel * 0.5f;
   for (std::size_t letter = 0; letter < length; ++letter) {
-    const auto rows = glyph(word[letter]);
+    const auto rows = bitmap_glyph(word[letter]);
     for (int row = 0; row < 7; ++row)
       for (int col = 0; col < 5; ++col) {
         if (rows[row][col] != '#') continue;
@@ -70,9 +51,44 @@ void append_label(Mesh& mesh, const char* word, float center_x, float bottom_y) 
       }
   }
 }
+
+void append_text(TerrainMesh& mesh, const std::string& word, float x, float y,
+                 float pixel, std::array<float, 3> color) {
+  for (std::size_t letter = 0; letter < word.size(); ++letter) {
+    const auto rows = bitmap_glyph(word[letter]);
+    for (int row = 0; row < 7; ++row)
+      for (int col = 0; col < 5; ++col) {
+        if (rows[row][col] != '#') continue;
+        const float left = x + static_cast<float>(letter * 6 + col) * pixel;
+        const float bottom = y + static_cast<float>(6 - row) * pixel;
+        const auto base = static_cast<unsigned short>(mesh.vertices.size());
+        for (int corner = 0; corner < 4; ++corner) {
+          const float vx = left + (corner & 1 ? pixel : 0.0f);
+          const float vy = bottom + (corner & 2 ? pixel : 0.0f);
+          mesh.vertices.push_back({{vx, vy, 0}, {0, 0}, {0, 1, 0},
+                                   {color[0], color[1], color[2]}});
+        }
+        mesh.indices[4].insert(mesh.indices[4].end(), {base, static_cast<unsigned short>(base + 1),
+            static_cast<unsigned short>(base + 2), static_cast<unsigned short>(base + 1),
+            static_cast<unsigned short>(base + 3), static_cast<unsigned short>(base + 2)});
+      }
+  }
+}
+
+void append_box(TerrainMesh& mesh, float x, float y, float width, float height,
+                std::array<float, 3> color) {
+  const auto base = static_cast<unsigned short>(mesh.vertices.size());
+  for (int corner = 0; corner < 4; ++corner)
+    mesh.vertices.push_back({{x + (corner & 1 ? width : 0.0f),
+                              y + (corner & 2 ? height : 0.0f), 0},
+                             {0, 0}, {0, 1, 0}, {color[0], color[1], color[2]}});
+  mesh.indices[4].insert(mesh.indices[4].end(), {base, static_cast<unsigned short>(base + 1),
+      static_cast<unsigned short>(base + 2), static_cast<unsigned short>(base + 1),
+      static_cast<unsigned short>(base + 3), static_cast<unsigned short>(base + 2)});
+}
 }  // namespace
 
-bool Renderer::init(const Mesh& mesh, const Mesh& task_mesh, const std::string& asset_dir, std::string& error) {
+bool Renderer::init(const Mesh& mesh, const std::string& asset_dir, std::string& error) {
 #define LOAD(field, symbol) \
   gl_.field = reinterpret_cast<decltype(gl_.field)>(SDL_GL_GetProcAddress(#symbol)); \
   if (!gl_.field) { error = "Missing GLES function: " #symbol; return false; }
@@ -105,6 +121,15 @@ bool Renderer::init(const Mesh& mesh, const Mesh& task_mesh, const std::string& 
   LOAD(delete_buffers, glDeleteBuffers)
   LOAD(delete_shader, glDeleteShader)
   LOAD(delete_program, glDeleteProgram)
+  LOAD(gen_textures, glGenTextures)
+  LOAD(bind_texture, glBindTexture)
+  LOAD(tex_image, glTexImage2D)
+  LOAD(tex_parameter, glTexParameteri)
+  LOAD(delete_textures, glDeleteTextures)
+  LOAD(active_texture, glActiveTexture)
+  LOAD(uniform1i, glUniform1i)
+  LOAD(disable, glDisable)
+  LOAD(scissor, glScissor)
 #undef LOAD
 
   auto compile = [&](GLenum type, const std::string& file) -> GLuint {
@@ -152,12 +177,6 @@ bool Renderer::init(const Mesh& mesh, const Mesh& task_mesh, const std::string& 
   rotation_location_ = gl_.get_uniform(program_, "u_rotation");
   Mesh combined = mesh;
   index_count_ = static_cast<GLsizei>(mesh.indices.size());
-  task_index_start_ = static_cast<GLsizei>(combined.indices.size());
-  task_index_count_ = static_cast<GLsizei>(task_mesh.indices.size());
-  const auto vertex_offset = static_cast<unsigned short>(combined.vertices.size());
-  combined.vertices.insert(combined.vertices.end(), task_mesh.vertices.begin(), task_mesh.vertices.end());
-  for (unsigned short index : task_mesh.indices)
-    combined.indices.push_back(static_cast<unsigned short>(vertex_offset + index));
   const char* labels[] = {"NORMAL", "CREATIVE", "EXIT"};
   for (int i = 0; i < 3; ++i) {
     label_start_[i] = static_cast<GLsizei>(combined.indices.size());
@@ -169,13 +188,6 @@ bool Renderer::init(const Mesh& mesh, const Mesh& task_mesh, const std::string& 
     append_label(combined, i == 3 ? "A ENTER B BACK" : "B BACK", 0.0f, -0.84f);
     label_count_[i] = static_cast<GLsizei>(combined.indices.size()) - label_start_[i];
   }
-  const char* normal_labels[] = {"A PLACE B BACK Y MARK", "READY", "PLACED"};
-  const float normal_y[] = {-0.84f, 0.75f, 0.75f};
-  for (int i = 5; i < 8; ++i) {
-    label_start_[i] = static_cast<GLsizei>(combined.indices.size());
-    append_label(combined, normal_labels[i - 5], 0.0f, normal_y[i - 5]);
-    label_count_[i] = static_cast<GLsizei>(combined.indices.size()) - label_start_[i];
-  }
   gl_.gen_buffers(1, &vertex_buffer_);
   gl_.gen_buffers(1, &index_buffer_);
   gl_.bind_buffer(GL_ARRAY_BUFFER, vertex_buffer_);
@@ -183,10 +195,56 @@ bool Renderer::init(const Mesh& mesh, const Mesh& task_mesh, const std::string& 
   gl_.bind_buffer(GL_ELEMENT_ARRAY_BUFFER, index_buffer_);
   gl_.buffer_data(GL_ELEMENT_ARRAY_BUFFER, combined.indices.size() * sizeof(unsigned short), combined.indices.data(), GL_STATIC_DRAW);
   gl_.enable(GL_DEPTH_TEST);
+  const GLuint terrain_vertex = compile(GL_VERTEX_SHADER, "terrain.vert");
+  if (!terrain_vertex) return false;
+  const GLuint terrain_fragment = compile(GL_FRAGMENT_SHADER, "terrain.frag");
+  if (!terrain_fragment) { gl_.delete_shader(terrain_vertex); return false; }
+  terrain_program_ = gl_.create_program();
+  gl_.attach_shader(terrain_program_, terrain_vertex);
+  gl_.attach_shader(terrain_program_, terrain_fragment);
+  gl_.bind_attrib(terrain_program_, 0, "a_position");
+  gl_.bind_attrib(terrain_program_, 1, "a_uv");
+  gl_.bind_attrib(terrain_program_, 2, "a_normal");
+  gl_.bind_attrib(terrain_program_, 3, "a_color");
+  gl_.link_program(terrain_program_);
+  gl_.delete_shader(terrain_vertex);
+  gl_.delete_shader(terrain_fragment);
+  gl_.get_program_iv(terrain_program_, GL_LINK_STATUS, &linked);
+  if (!linked) {
+    char log[1024]{};
+    gl_.get_program_log(terrain_program_, sizeof(log), nullptr, log);
+    error = std::string("Terrain shader link: ") + log;
+    shutdown();
+    return false;
+  }
+  terrain_mvp_ = gl_.get_uniform(terrain_program_, "u_mvp");
+  terrain_offset_ = gl_.get_uniform(terrain_program_, "u_offset");
+  terrain_rotation_ = gl_.get_uniform(terrain_program_, "u_rotation");
+  terrain_tint_ = gl_.get_uniform(terrain_program_, "u_tint");
+  terrain_textured_ = gl_.get_uniform(terrain_program_, "u_textured");
+  terrain_unlit_ = gl_.get_uniform(terrain_program_, "u_unlit");
+  gl_.use_program(terrain_program_);
+  gl_.uniform1i(gl_.get_uniform(terrain_program_, "u_texture"), 0);
+  gl_.gen_textures(4, textures_.data());
+  const char* names[] = {"grass", "forest", "water", "village"};
+  for (int i = 0; i < 4; ++i) {
+    const std::string path = asset_dir + "/packs/test_placeholder/textures/" + names[i] + ".png";
+    int width = 0, height = 0, channels = 0;
+    unsigned char* pixels = stbi_load(path.c_str(), &width, &height, &channels, 3);
+    if (!pixels) { error = "Cannot decode texture: " + path; shutdown(); return false; }
+    gl_.bind_texture(GL_TEXTURE_2D, textures_[i]);
+    gl_.tex_image(GL_TEXTURE_2D, 0, GL_RGB, width, height, 0, GL_RGB, GL_UNSIGNED_BYTE, pixels);
+    gl_.tex_parameter(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    gl_.tex_parameter(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    gl_.tex_parameter(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
+    gl_.tex_parameter(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
+    stbi_image_free(pixels);
+  }
   return true;
 }
 
-void Renderer::draw(const AppState& state, const NormalDemo& demo, const Camera& camera, int width, int height) {
+void Renderer::draw(const AppState& state, const NormalFlow& flow, const Camera& camera, int width, int height) {
+  if (state.screen == Screen::Normal) { draw_normal(flow, camera, width, height); return; }
   if (width <= 0 || height <= 0) return;
   gl_.viewport(0, 0, width, height);
   gl_.clear_color(0.10f, 0.13f, 0.18f, 1.0f);
@@ -197,7 +255,7 @@ void Renderer::draw(const AppState& state, const NormalDemo& demo, const Camera&
                              0, 0, -1.002002f, -1, 0, 0, -0.2002002f, 0};
   const Matrix view = {1, 0, 0, 0, 0, 0.857493f, 0.514496f, 0,
                        0, -0.514496f, 0.857493f, 0, 0, 0, -5.830952f, 1};
-  const Matrix mvp = multiply(projection, state.screen == Screen::Normal ? camera.view_matrix() : view);
+  const Matrix mvp = multiply(projection, view);
   gl_.use_program(program_);
   gl_.uniform_matrix(mvp_location_, 1, GL_FALSE, mvp.data());
   gl_.bind_buffer(GL_ARRAY_BUFFER, vertex_buffer_);
@@ -216,20 +274,10 @@ void Renderer::draw(const AppState& state, const NormalDemo& demo, const Camera&
     gl_.uniform3(tint_location_, shade * red, shade, shade * blue);
     gl_.draw_elements(GL_TRIANGLES, index_count_, GL_UNSIGNED_SHORT, nullptr);
   }
-  if (state.screen == Screen::Normal) {
-    gl_.uniform3(offset_location_, 1.7320508f, demo.placed ? 0.0f : 0.35f, 0.0f);
-    gl_.uniform3(tint_location_, demo.highlight ? 1.55f : 1.0f,
-                                demo.highlight ? 1.45f : 1.0f,
-                                demo.highlight ? 0.55f : 1.0f);
-    gl_.uniform1(rotation_location_, demo.angle_radians());
-    gl_.draw_elements(GL_TRIANGLES, task_index_count_, GL_UNSIGNED_SHORT,
-        reinterpret_cast<const void*>(static_cast<std::size_t>(task_index_start_) * sizeof(unsigned short)));
-    gl_.uniform1(rotation_location_, 0.0f);
-  }
   const Matrix identity = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
   gl_.uniform_matrix(mvp_location_, 1, GL_FALSE, identity.data());
-  const int first = count == 3 ? 0 : state.screen == Screen::Creative ? 1 : 8;
-  const int last = count == 3 ? 3 : state.screen == Screen::Creative ? 2 : 8;
+  const int first = count == 3 ? 0 : 1;
+  const int last = count == 3 ? 3 : 2;
   for (int i = first; i < last; ++i) {
     gl_.uniform3(offset_location_, count == 3 ? 0.0f : -((i - 1) * 0.49f), 0, 0);
     const float light = count == 3 && i != state.selection ? 0.45f : 1.0f;
@@ -237,22 +285,192 @@ void Renderer::draw(const AppState& state, const NormalDemo& demo, const Camera&
     gl_.draw_elements(GL_TRIANGLES, label_count_[i], GL_UNSIGNED_SHORT,
         reinterpret_cast<const void*>(static_cast<std::size_t>(label_start_[i]) * sizeof(unsigned short)));
   }
-  const int footer = count == 3 ? 3 : state.screen == Screen::Creative ? 4 : 5;
+  const int footer = count == 3 ? 3 : 4;
   gl_.uniform3(offset_location_, 0, 0, 0);
   gl_.uniform3(tint_location_, 0.7f, 0.7f, 0.7f);
   gl_.draw_elements(GL_TRIANGLES, label_count_[footer], GL_UNSIGNED_SHORT,
       reinterpret_cast<const void*>(static_cast<std::size_t>(label_start_[footer]) * sizeof(unsigned short)));
-  if (state.screen == Screen::Normal) {
-    const int status = demo.placed ? 7 : 6;
-    gl_.uniform3(tint_location_, 1.0f, 1.0f, 1.0f);
-    gl_.draw_elements(GL_TRIANGLES, label_count_[status], GL_UNSIGNED_SHORT,
-        reinterpret_cast<const void*>(static_cast<std::size_t>(label_start_[status]) * sizeof(unsigned short)));
-  }
 }
 
 void Renderer::shutdown() {
+  for (GpuMesh* gpu : {&board_gpu_, &current_gpu_, &next_gpu_, &hud_gpu_}) {
+    if (gpu->index) gl_.delete_buffers(1, &gpu->index);
+    if (gpu->vertex) gl_.delete_buffers(1, &gpu->vertex);
+    *gpu = {};
+  }
+  if (textures_[0]) gl_.delete_textures(4, textures_.data());
+  textures_ = {};
+  if (terrain_program_) gl_.delete_program(terrain_program_);
+  terrain_program_ = 0;
   if (index_buffer_) gl_.delete_buffers(1, &index_buffer_);
   if (vertex_buffer_) gl_.delete_buffers(1, &vertex_buffer_);
   if (program_) gl_.delete_program(program_);
   index_buffer_ = vertex_buffer_ = program_ = 0;
+}
+
+void Renderer::upload(GpuMesh& gpu, const TerrainMesh& mesh) {
+  if (!gpu.vertex) gl_.gen_buffers(1, &gpu.vertex);
+  if (!gpu.index) gl_.gen_buffers(1, &gpu.index);
+  std::vector<unsigned short> indices;
+  for (int group = 0; group < 5; ++group) {
+    gpu.start[group] = static_cast<GLsizei>(indices.size());
+    gpu.count[group] = static_cast<GLsizei>(mesh.indices[group].size());
+    indices.insert(indices.end(), mesh.indices[group].begin(), mesh.indices[group].end());
+  }
+  gl_.bind_buffer(GL_ARRAY_BUFFER, gpu.vertex);
+  gl_.buffer_data(GL_ARRAY_BUFFER, mesh.vertices.size() * sizeof(TerrainVertex),
+                  mesh.vertices.data(), GL_DYNAMIC_DRAW);
+  gl_.bind_buffer(GL_ELEMENT_ARRAY_BUFFER, gpu.index);
+  gl_.buffer_data(GL_ELEMENT_ARRAY_BUFFER, indices.size() * sizeof(unsigned short),
+                  indices.data(), GL_DYNAMIC_DRAW);
+}
+
+void Renderer::draw_mesh(const GpuMesh& mesh, bool textured) {
+  gl_.bind_buffer(GL_ARRAY_BUFFER, mesh.vertex);
+  gl_.bind_buffer(GL_ELEMENT_ARRAY_BUFFER, mesh.index);
+  for (int attrib = 0; attrib < 4; ++attrib) gl_.enable_attrib(attrib);
+  gl_.attrib_pointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(TerrainVertex),
+                     reinterpret_cast<void*>(offsetof(TerrainVertex, position)));
+  gl_.attrib_pointer(1, 2, GL_FLOAT, GL_FALSE, sizeof(TerrainVertex),
+                     reinterpret_cast<void*>(offsetof(TerrainVertex, uv)));
+  gl_.attrib_pointer(2, 3, GL_FLOAT, GL_FALSE, sizeof(TerrainVertex),
+                     reinterpret_cast<void*>(offsetof(TerrainVertex, normal)));
+  gl_.attrib_pointer(3, 3, GL_FLOAT, GL_FALSE, sizeof(TerrainVertex),
+                     reinterpret_cast<void*>(offsetof(TerrainVertex, color)));
+  for (int group = 0; group < 5; ++group) {
+    if (!mesh.count[group]) continue;
+    const bool use_texture = textured && group < 4;
+    gl_.uniform1(terrain_textured_, use_texture ? 1.0f : 0.0f);
+    if (use_texture) gl_.bind_texture(GL_TEXTURE_2D, textures_[group]);
+    gl_.draw_elements(GL_TRIANGLES, mesh.count[group], GL_UNSIGNED_SHORT,
+        reinterpret_cast<const void*>(static_cast<std::size_t>(mesh.start[group]) * sizeof(unsigned short)));
+  }
+}
+
+void Renderer::draw_normal(const NormalFlow& flow, const Camera& camera, int width, int height) {
+  if (width <= 0 || height <= 0) return;
+  gl_.viewport(0, 0, width, height);
+  gl_.clear_color(0.08f, 0.12f, 0.16f, 1.0f);
+  gl_.clear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+  gl_.enable(GL_DEPTH_TEST);
+  gl_.use_program(terrain_program_);
+  gl_.active_texture(GL_TEXTURE0);
+  const GameSession* game = flow.game();
+  const float f = 1.7320508f;
+  const float aspect = static_cast<float>(width) / static_cast<float>(height);
+  const Matrix projection = {f / aspect, 0, 0, 0, 0, f, 0, 0,
+                             0, 0, -1.002002f, -1, 0, 0, -0.2002002f, 0};
+  const Matrix mvp = multiply(projection, camera.view_matrix());
+  gl_.uniform_matrix(terrain_mvp_, 1, GL_FALSE, mvp.data());
+  gl_.uniform1(terrain_unlit_, 0.0f);
+  gl_.uniform1(terrain_rotation_, 0.0f);
+  gl_.uniform3(terrain_offset_, 0, 0, 0);
+  gl_.uniform3(terrain_tint_, 1, 1, 1);
+  if (game && (cached_seed_ != game->seed() || cached_draw_count_ != game->draw_count() ||
+               cached_board_size_ != game->board().size())) {
+    TerrainMesh board;
+    for (const PlacedTile& placed : game->board())
+      append_world_tile(board, make_textured_tile(placed.tile.edges, 1.0f, 0.28f),
+                        placed.coord.q, placed.coord.r, placed.tile.rotation);
+    upload(board_gpu_, board);
+    if (game->current())
+      upload(current_gpu_, make_textured_tile(game->current()->edges, 1.0f, 0.28f));
+    if (game->next())
+      upload(next_gpu_, make_textured_tile(game->next()->edges, 1.0f, 0.28f));
+    cached_seed_ = game->seed();
+    cached_draw_count_ = game->draw_count();
+    cached_board_size_ = game->board().size();
+  }
+  if (game) {
+    draw_mesh(board_gpu_, true);
+    if (game->current() && flow.page() == NormalPage::Playing) {
+      const HexCoord cursor = game->cursor();
+      gl_.uniform3(terrain_offset_, 1.7320508f * (cursor.q + cursor.r * 0.5f),
+                   0.38f, 1.5f * cursor.r);
+      gl_.uniform1(terrain_rotation_, -game->current()->rotation * 1.04719755f);
+      if (game->can_place()) gl_.uniform3(terrain_tint_, 1.0f, 1.0f, 1.0f);
+      else gl_.uniform3(terrain_tint_, 1.4f, 0.35f, 0.35f);
+      draw_mesh(current_gpu_, true);
+      gl_.uniform1(terrain_rotation_, 0.0f);
+      gl_.uniform3(terrain_offset_, 0, 0, 0);
+      gl_.uniform3(terrain_tint_, 1, 1, 1);
+    }
+    if (game->next() && flow.page() == NormalPage::Playing) {
+      const int panel = std::min(width / 3, height / 3);
+      const int margin = 18;
+      const int x = width - panel - margin, y = margin;
+      gl_.enable(GL_SCISSOR_TEST);
+      gl_.scissor(x, y, panel, panel);
+      gl_.clear_color(0.15f, 0.20f, 0.24f, 1.0f);
+      gl_.clear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+      gl_.disable(GL_SCISSOR_TEST);
+      gl_.viewport(x, y, panel, panel);
+      Camera preview;
+      preview.target = {0, 0, 0};
+      preview.distance = 4.5f;
+      const Matrix preview_projection = {f, 0, 0, 0, 0, f, 0, 0,
+                                         0, 0, -1.002002f, -1, 0, 0, -0.2002002f, 0};
+      const Matrix preview_mvp = multiply(preview_projection, preview.view_matrix());
+      gl_.uniform_matrix(terrain_mvp_, 1, GL_FALSE, preview_mvp.data());
+      draw_mesh(next_gpu_, true);
+      gl_.viewport(0, 0, width, height);
+    }
+  }
+
+  TerrainMesh hud;
+  const std::array<float, 3> white{0.92f, 0.94f, 0.89f};
+  const std::array<float, 3> gold{1.0f, 0.81f, 0.38f};
+  const float px = 0.010f;
+  auto line = [&](const std::string& text, float x, float y, bool selected = false) {
+    append_text(hud, text, x, y, px, selected ? gold : white);
+  };
+  if (game) {
+    std::ostringstream seed;
+    seed << "SEED " << std::setw(8) << std::setfill('0') << game->seed();
+    line(seed.str(), -0.93f, 0.83f);
+    line("LEFT " + std::to_string(game->remaining()), -0.93f, 0.69f);
+  }
+  line("RULES " + std::to_string(normal_rules_version), -0.93f, 0.55f);
+  if (flow.page() == NormalPage::Entry) {
+    line("NORMAL", -0.42f, 0.44f, true);
+    int row = 0;
+    if (game) {
+      line("CONTINUE", -0.42f, 0.15f, flow.entry_selection() == row);
+      ++row;
+    }
+    line("NEW RANDOM", -0.42f, 0.15f - row * 0.16f, flow.entry_selection() == row);
+    ++row;
+    line("ENTER SEED", -0.42f, 0.15f - row * 0.16f, flow.entry_selection() == row);
+    line("A SELECT B BACK", -0.42f, -0.66f);
+  } else if (flow.page() == NormalPage::SeedEntry) {
+    line("ENTER SEED", -0.42f, 0.42f, true);
+    line(flow.seed_text(), -0.42f, 0.12f);
+    append_box(hud, -0.42f + flow.seed_digit_index() * 6 * px, 0.07f, 5 * px, 0.012f, gold);
+    line("LEFT RIGHT DIGIT", -0.42f, -0.25f);
+    line("UP DOWN CHANGE", -0.42f, -0.39f);
+    line("A START B BACK", -0.42f, -0.63f);
+  } else if (flow.page() == NormalPage::ConfirmNew) {
+    line("REPLACE GAME", -0.45f, 0.20f, true);
+    line("A YES B BACK", -0.45f, -0.16f);
+  } else if (flow.page() == NormalPage::Playing) {
+    line("A PLACE B PAUSE", -0.93f, -0.87f);
+    if (game && game->next()) line("NEXT", 0.58f, -0.35f, true);
+  } else if (flow.page() == NormalPage::Paused) {
+    line("PAUSED", -0.30f, 0.42f, true);
+    line("CONTINUE", -0.30f, 0.06f, flow.pause_selection() == 0);
+    line("MAIN MENU", -0.30f, -0.10f, flow.pause_selection() == 1);
+  } else {
+    line("FINISHED", -0.34f, 0.24f, true);
+    line("A OR B BACK", -0.34f, -0.14f);
+  }
+  upload(hud_gpu_, hud);
+  const Matrix identity = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
+  gl_.disable(GL_DEPTH_TEST);
+  gl_.uniform_matrix(terrain_mvp_, 1, GL_FALSE, identity.data());
+  gl_.uniform1(terrain_unlit_, 1.0f);
+  gl_.uniform1(terrain_rotation_, 0.0f);
+  gl_.uniform3(terrain_offset_, 0, 0, 0);
+  gl_.uniform3(terrain_tint_, 1, 1, 1);
+  draw_mesh(hud_gpu_, false);
+  gl_.enable(GL_DEPTH_TEST);
 }

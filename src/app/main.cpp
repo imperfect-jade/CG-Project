@@ -1,23 +1,39 @@
 #include "app_state.hpp"
+#include "normal_flow.hpp"
+#include "hold_motion.hpp"
 #include "render/renderer.hpp"
 #include "scene/hex_mesh.hpp"
 #include "scene/camera.hpp"
-#include "game/normal_demo.hpp"
-#include "hold_motion.hpp"
-
 #include <SDL.h>
 #include "render/gles.hpp"
-#include <cstring>
-#include <cmath>
 #include <array>
+#include <cmath>
+#include <cstring>
 #include <iostream>
+#include <random>
 #include <string>
+
+namespace {
+int stick_direction(float sx, float sy, float azimuth) {
+  constexpr std::array<HexCoord, 6> neighbors{{{0, 1}, {-1, 1}, {-1, 0}, {0, -1}, {1, -1}, {1, 0}}};
+  const float c = std::cos(azimuth), s = std::sin(azimuth);
+  const float dx = sx * c - sy * s, dz = -sx * s - sy * c;
+  float best = -2.0f;
+  int direction = 0;
+  for (int i = 0; i < 6; ++i) {
+    const float x = 1.7320508f * (neighbors[i].q + neighbors[i].r * 0.5f);
+    const float z = 1.5f * neighbors[i].r;
+    const float dot = (x * dx + z * dz) / std::sqrt(x * x + z * z);
+    if (dot > best) { best = dot; direction = i; }
+  }
+  return direction;
+}
+}
 
 int main(int argc, char** argv) {
   const bool smoke = argc > 1 && std::strcmp(argv[1], "--smoke") == 0;
   if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMECONTROLLER) != 0) {
-    std::cerr << "SDL init: " << SDL_GetError() << '\n';
-    return 1;
+    std::cerr << "SDL init: " << SDL_GetError() << '\n'; return 1;
   }
   SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
   SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 2);
@@ -52,89 +68,124 @@ int main(int argc, char** argv) {
   SDL_free(base);
   Renderer renderer;
   std::string error;
-  if (!renderer.init(make_hex_prism(1.0f, 0.28f),
-                     make_terrain_hex({'G', 'G', 'G', 'F', 'F', 'F'}, 1.0f, 0.28f),
-                     assets, error)) {
+  if (!renderer.init(make_hex_prism(1.0f, 0.28f), assets, error)) {
     std::cerr << "Renderer: " << error << '\n';
     SDL_GL_DeleteContext(context); SDL_DestroyWindow(window); SDL_Quit(); return 1;
   }
   SDL_GameController* controller = nullptr;
   for (int i = 0; i < SDL_NumJoysticks(); ++i)
     if (SDL_IsGameController(i)) { controller = SDL_GameControllerOpen(i); break; }
-  // Stock TRIMUI SDL reports the physical B as SDL A and physical A as SDL B.
+  // TRIMUI's mali SDL reports its physical A/B as SDL B/A.
   const bool trimui_buttons = std::strcmp(SDL_GetCurrentVideoDriver(), "mali") == 0;
   AppState state;
-  NormalDemo demo;
+  NormalFlow flow;
   Camera camera;
   std::array<HoldMotion, 4> camera_holds;
-  auto reset_normal = [&] { demo = {}; camera = {}; camera_holds = {}; };
+  float cursor_repeat = 0.0f;
+  bool cursor_held = false;
+  auto enter_normal = [&] { flow.enter(); camera = {}; camera_holds = {}; cursor_held = false; };
+  auto back = [&] {
+    if (state.screen != Screen::Normal) { state.apply(Action::Back); return; }
+    if (flow.page() == NormalPage::Entry) state.apply(Action::Back);
+    else flow.back();
+    camera_holds = {};
+    cursor_held = false;
+  };
+  auto confirm = [&] {
+    if (state.screen != Screen::Normal) {
+      const Screen before = state.screen;
+      state.apply(Action::Confirm);
+      if (before != Screen::Normal && state.screen == Screen::Normal) enter_normal();
+      return;
+    }
+    if (flow.page() == NormalPage::Entry) {
+      std::uint32_t seed = 0;
+      if (flow.entry_selection() == (flow.game() ? 1 : 0)) {
+        std::random_device source;
+        seed = source() % 100000000U;
+      }
+      flow.entry_confirm(seed);
+      if (flow.page() == NormalPage::Playing) camera = {};
+    } else if (flow.page() == NormalPage::SeedEntry) {
+      flow.seed_confirm();
+      camera = {};
+    } else if (flow.page() == NormalPage::ConfirmNew) {
+      flow.confirm_new();
+      camera = {};
+    } else if (flow.page() == NormalPage::Playing) flow.place();
+    else if (flow.page() == NormalPage::Paused) {
+      if (flow.pause_confirm()) state.apply(Action::Back);
+    } else flow.back();
+  };
+  auto direction_key = [&](int horizontal, int vertical) {
+    if (state.screen != Screen::Normal) {
+      if (horizontal) state.apply(horizontal < 0 ? Action::Left : Action::Right);
+      return;
+    }
+    switch (flow.page()) {
+      case NormalPage::Entry: if (vertical) flow.entry_move(vertical > 0 ? -1 : 1); break;
+      case NormalPage::SeedEntry:
+        if (horizontal) flow.seed_move_digit(horizontal);
+        if (vertical) flow.seed_change_digit(vertical > 0 ? 1 : -1);
+        break;
+      case NormalPage::Paused: if (vertical) flow.pause_move(vertical > 0 ? -1 : 1); break;
+      case NormalPage::ConfirmNew: break;
+      case NormalPage::Playing:
+        if (vertical > 0) camera_holds[0].press();
+        if (vertical < 0) camera_holds[1].press();
+        if (horizontal < 0) camera_holds[2].press();
+        if (horizontal > 0) camera_holds[3].press();
+        break;
+      case NormalPage::Finished: break;
+    }
+  };
   Uint32 last_tick = SDL_GetTicks();
-  int frames = 0;
-  int result = 0;
+  int frames = 0, result = 0;
   while (state.screen != Screen::Quit) {
     SDL_Event event;
     while (SDL_PollEvent(&event)) {
       if (event.type == SDL_QUIT) state.screen = Screen::Quit;
       if (event.type == SDL_KEYDOWN && !event.key.repeat) {
-        if (state.screen == Screen::Normal) {
-          switch (event.key.keysym.sym) {
-            case SDLK_UP: camera_holds[0].press(); break;
-            case SDLK_DOWN: camera_holds[1].press(); break;
-            case SDLK_LEFT: camera_holds[2].press(); break;
-            case SDLK_RIGHT: camera_holds[3].press(); break;
-            case SDLK_q: demo.rotate(-1); break;
-            case SDLK_e: demo.rotate(1); break;
-            case SDLK_y: demo.toggle_highlight(); break;
-            case SDLK_RETURN: case SDLK_SPACE: demo.place(); break;
-            case SDLK_ESCAPE: state.apply(Action::Back); break;
-          }
-          continue;
-        }
-        const Screen before = state.screen;
         switch (event.key.keysym.sym) {
-          case SDLK_LEFT: state.apply(Action::Left); break;
-          case SDLK_RIGHT: state.apply(Action::Right); break;
-          case SDLK_RETURN: case SDLK_SPACE: state.apply(Action::Confirm); break;
-          case SDLK_ESCAPE: state.apply(Action::Back); break;
+          case SDLK_UP: direction_key(0, 1); break;
+          case SDLK_DOWN: direction_key(0, -1); break;
+          case SDLK_LEFT: direction_key(-1, 0); break;
+          case SDLK_RIGHT: direction_key(1, 0); break;
+          case SDLK_q: if (state.screen == Screen::Normal && flow.page() == NormalPage::Playing) flow.game()->rotate(-1); break;
+          case SDLK_e: if (state.screen == Screen::Normal && flow.page() == NormalPage::Playing) flow.game()->rotate(1); break;
+          case SDLK_RETURN: case SDLK_SPACE: confirm(); break;
+          case SDLK_ESCAPE: back(); break;
+          default: break;
         }
-        if (before != Screen::Normal && state.screen == Screen::Normal) reset_normal();
       }
       if (event.type == SDL_CONTROLLERBUTTONDOWN) {
-        const bool physical_a = event.cbutton.button == (trimui_buttons ? SDL_CONTROLLER_BUTTON_B : SDL_CONTROLLER_BUTTON_A);
-        const bool physical_b = event.cbutton.button == (trimui_buttons ? SDL_CONTROLLER_BUTTON_A : SDL_CONTROLLER_BUTTON_B);
-        if (state.screen == Screen::Normal) {
-          switch (event.cbutton.button) {
-            case SDL_CONTROLLER_BUTTON_DPAD_UP: camera_holds[0].press(); break;
-            case SDL_CONTROLLER_BUTTON_DPAD_DOWN: camera_holds[1].press(); break;
-            case SDL_CONTROLLER_BUTTON_DPAD_LEFT: camera_holds[2].press(); break;
-            case SDL_CONTROLLER_BUTTON_DPAD_RIGHT: camera_holds[3].press(); break;
-            case SDL_CONTROLLER_BUTTON_LEFTSHOULDER: demo.rotate(-1); break;
-            case SDL_CONTROLLER_BUTTON_RIGHTSHOULDER: demo.rotate(1); break;
-            case SDL_CONTROLLER_BUTTON_Y: demo.toggle_highlight(); break;
-            case SDL_CONTROLLER_BUTTON_BACK:
-            case SDL_CONTROLLER_BUTTON_START: state.apply(Action::Back); break;
+        const auto button = static_cast<SDL_GameControllerButton>(event.cbutton.button);
+        const bool physical_a = button == (trimui_buttons ? SDL_CONTROLLER_BUTTON_B : SDL_CONTROLLER_BUTTON_A);
+        const bool physical_b = button == (trimui_buttons ? SDL_CONTROLLER_BUTTON_A : SDL_CONTROLLER_BUTTON_B);
+        if (physical_a) confirm();
+        else if (physical_b || button == SDL_CONTROLLER_BUTTON_BACK || button == SDL_CONTROLLER_BUTTON_START) back();
+        else {
+          switch (button) {
+            case SDL_CONTROLLER_BUTTON_DPAD_UP: direction_key(0, 1); break;
+            case SDL_CONTROLLER_BUTTON_DPAD_DOWN: direction_key(0, -1); break;
+            case SDL_CONTROLLER_BUTTON_DPAD_LEFT: direction_key(-1, 0); break;
+            case SDL_CONTROLLER_BUTTON_DPAD_RIGHT: direction_key(1, 0); break;
+            case SDL_CONTROLLER_BUTTON_LEFTSHOULDER:
+              if (state.screen == Screen::Normal && flow.page() == NormalPage::Playing) flow.game()->rotate(-1);
+              break;
+            case SDL_CONTROLLER_BUTTON_RIGHTSHOULDER:
+              if (state.screen == Screen::Normal && flow.page() == NormalPage::Playing) flow.game()->rotate(1);
+              break;
+            default: break;
           }
-          if (physical_a) demo.place();
-          if (physical_b) state.apply(Action::Back);
-          continue;
         }
-        const Screen before = state.screen;
-        switch (event.cbutton.button) {
-          case SDL_CONTROLLER_BUTTON_DPAD_LEFT: state.apply(Action::Left); break;
-          case SDL_CONTROLLER_BUTTON_DPAD_RIGHT: state.apply(Action::Right); break;
-          case SDL_CONTROLLER_BUTTON_A: state.apply(trimui_buttons ? Action::Back : Action::Confirm); break;
-          case SDL_CONTROLLER_BUTTON_B: state.apply(trimui_buttons ? Action::Confirm : Action::Back); break;
-          case SDL_CONTROLLER_BUTTON_BACK:
-          case SDL_CONTROLLER_BUTTON_START: state.apply(Action::Back); break;
-        }
-        if (before != Screen::Normal && state.screen == Screen::Normal) reset_normal();
       }
     }
     if (state.screen == Screen::Quit) break;
     const Uint32 tick = SDL_GetTicks();
     const float seconds = std::fmin((tick - last_tick) * 0.001f, 0.05f);
     last_tick = tick;
-    if (state.screen == Screen::Normal) {
+    if (state.screen == Screen::Normal && flow.page() == NormalPage::Playing) {
       const Uint8* keys = SDL_GetKeyboardState(nullptr);
       auto held = [&](SDL_Scancode key, SDL_GameControllerButton button) {
         return keys[key] || (controller && SDL_GameControllerGetButton(controller, button));
@@ -142,47 +193,50 @@ int main(int argc, char** argv) {
       const float up = camera_holds[0].advance(held(SDL_SCANCODE_UP, SDL_CONTROLLER_BUTTON_DPAD_UP), seconds);
       const float down = camera_holds[1].advance(held(SDL_SCANCODE_DOWN, SDL_CONTROLLER_BUTTON_DPAD_DOWN), seconds);
       const float left = camera_holds[2].advance(held(SDL_SCANCODE_LEFT, SDL_CONTROLLER_BUTTON_DPAD_LEFT), seconds);
-      const float right_turn = camera_holds[3].advance(held(SDL_SCANCODE_RIGHT, SDL_CONTROLLER_BUTTON_DPAD_RIGHT), seconds);
+      const float turn = camera_holds[3].advance(held(SDL_SCANCODE_RIGHT, SDL_CONTROLLER_BUTTON_DPAD_RIGHT), seconds);
       camera.zoom(up - down);
-      camera.orbit((right_turn - left) * 0.12f);
+      camera.orbit((turn - left) * 0.12f);
       float right = static_cast<float>(keys[SDL_SCANCODE_D]) - static_cast<float>(keys[SDL_SCANCODE_A]);
       float forward = static_cast<float>(keys[SDL_SCANCODE_W]) - static_cast<float>(keys[SDL_SCANCODE_S]);
+      float cursor_x = static_cast<float>(keys[SDL_SCANCODE_L]) - static_cast<float>(keys[SDL_SCANCODE_J]);
+      float cursor_y = static_cast<float>(keys[SDL_SCANCODE_I]) - static_cast<float>(keys[SDL_SCANCODE_K]);
       if (controller) {
-        const float sx = SDL_GameControllerGetAxis(controller, SDL_CONTROLLER_AXIS_LEFTX) / 32767.0f;
-        const float sy = SDL_GameControllerGetAxis(controller, SDL_CONTROLLER_AXIS_LEFTY) / 32767.0f;
-        right += std::fabs(sx) >= 0.20f ? sx : 0.0f;
-        forward -= std::fabs(sy) >= 0.20f ? sy : 0.0f;
+        const float lx = SDL_GameControllerGetAxis(controller, SDL_CONTROLLER_AXIS_LEFTX) / 32767.0f;
+        const float ly = SDL_GameControllerGetAxis(controller, SDL_CONTROLLER_AXIS_LEFTY) / 32767.0f;
+        const float rx = SDL_GameControllerGetAxis(controller, SDL_CONTROLLER_AXIS_RIGHTX) / 32767.0f;
+        const float ry = SDL_GameControllerGetAxis(controller, SDL_CONTROLLER_AXIS_RIGHTY) / 32767.0f;
+        right += std::fabs(lx) >= 0.20f ? lx : 0.0f;
+        forward -= std::fabs(ly) >= 0.20f ? ly : 0.0f;
+        cursor_x += std::fabs(rx) >= 0.35f ? rx : 0.0f;
+        cursor_y -= std::fabs(ry) >= 0.35f ? ry : 0.0f;
       }
-      const float length = std::sqrt(right * right + forward * forward);
-      if (length > 1.0f) { right /= length; forward /= length; }
+      const float pan_length = std::sqrt(right * right + forward * forward);
+      if (pan_length > 1.0f) { right /= pan_length; forward /= pan_length; }
       camera.pan(right, forward, seconds);
+      if (cursor_x * cursor_x + cursor_y * cursor_y > 0.20f) {
+        cursor_repeat -= seconds;
+        if (!cursor_held || cursor_repeat <= 0.0f) {
+          flow.game()->move_cursor(stick_direction(cursor_x, cursor_y, camera.azimuth));
+          cursor_repeat = cursor_held ? 0.16f : 0.32f;
+          cursor_held = true;
+        }
+      } else { cursor_held = false; cursor_repeat = 0.0f; }
     }
-    const char* label = state.screen == Screen::Normal ? "Normal - Esc/B: menu" :
-        state.screen == Screen::Creative ? "Creative - Esc/B: menu" :
-        state.selection == 0 ? "Menu: Normal - Left/Right, Enter/A, Esc/B" :
-        state.selection == 1 ? "Menu: Creative - Left/Right, Enter/A, Esc/B" :
-        "Menu: Exit - Left/Right, Enter/A";
-    SDL_SetWindowTitle(window, label);
     int width, height;
     SDL_GL_GetDrawableSize(window, &width, &height);
-    renderer.draw(state, demo, camera, width, height);
+    renderer.draw(state, flow, camera, width, height);
     if (smoke && get_error && get_error() != GL_NO_ERROR) {
-      std::cerr << "GLES draw error\n";
-      result = 1;
-      state.screen = Screen::Quit;
+      std::cerr << "GLES draw error\n"; result = 1; state.screen = Screen::Quit;
     }
     SDL_GL_SwapWindow(window);
     if (smoke) {
       ++frames;
-      if (frames == 1) state.apply(Action::Confirm);
-      if (frames == 2) { demo.rotate(1); demo.toggle_highlight(); }
-      if (frames == 3) demo.place();
-      if (frames == 4) {
-        state.apply(Action::Back);
-        state.apply(Action::Right);
-        state.apply(Action::Confirm);
-      }
-      if (frames >= 5) state.screen = Screen::Quit;
+      if (frames == 1) confirm();
+      if (frames == 2) flow.entry_confirm(12345678);
+      if (frames == 3) flow.place();
+      if (frames == 4) back();
+      if (frames == 5) { flow.pause_move(1); if (flow.pause_confirm()) state.apply(Action::Back); }
+      if (frames >= 6) state.screen = Screen::Quit;
     }
   }
   if (controller) SDL_GameControllerClose(controller);

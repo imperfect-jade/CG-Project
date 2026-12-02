@@ -1,0 +1,23 @@
+attribute vec3 a_position;
+attribute vec2 a_uv;
+attribute vec3 a_normal;
+attribute vec3 a_color;
+uniform mat4 u_mvp;
+uniform vec3 u_offset;
+uniform float u_rotation;
+uniform vec3 u_tint;
+uniform float u_unlit;
+varying vec2 v_uv;
+varying vec3 v_color;
+void main() {
+  float c = cos(u_rotation);
+  float s = sin(u_rotation);
+  vec3 p = vec3(c * a_position.x + s * a_position.z,
+                a_position.y, -s * a_position.x + c * a_position.z);
+  vec3 n = vec3(c * a_normal.x + s * a_normal.z,
+                a_normal.y, -s * a_normal.x + c * a_normal.z);
+  float light = mix(0.50 + 0.50 * max(dot(normalize(n), normalize(vec3(0.4, 0.9, 0.3))), 0.0), 1.0, u_unlit);
+  v_color = a_color * u_tint * light;
+  v_uv = a_uv;
+  gl_Position = u_mvp * vec4(p + u_offset, 1.0);
+}

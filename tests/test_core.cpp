@@ -1,7 +1,6 @@
 #include "app/app_state.hpp"
 #include "scene/hex_mesh.hpp"
 #include "scene/camera.hpp"
-#include "game/normal_demo.hpp"
 #include "app/hold_motion.hpp"
 
 #include <cassert>
@@ -17,25 +16,6 @@ int main() {
   assert(hold.advance(true, 0.20f) > 0.0f);
   assert(hold.advance(false, 0.016f) == 0.0f);
   assert(hold.advance(true, 0.016f) == 1.0f);
-
-  NormalDemo demo;
-  assert(!demo.placed && !demo.highlight && demo.rotation == 0);
-  for (int i = 0; i < 6; ++i) demo.rotate(1);
-  assert(demo.rotation == 0);
-  demo.rotate(1);
-  assert(demo.angle_radians() < 0.0f); // R1 turns clockwise from the default view.
-  demo.rotate(-1);
-  demo.rotate(-1);
-  assert(demo.rotation == 5);
-  demo.toggle_highlight();
-  assert(demo.highlight);
-  demo.toggle_highlight();
-  assert(!demo.highlight);
-  demo.place();
-  assert(demo.placed);
-  demo.rotate(1);
-  demo.place();
-  assert(demo.rotation == 5 && demo.placed);
 
   Camera camera;
   const float start_z = camera.target[2];
