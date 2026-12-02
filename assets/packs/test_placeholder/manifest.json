@@ -1,0 +1,43 @@
+{
+  "format_version": 1,
+  "id": "test_placeholder",
+  "name": "测试占位美术",
+  "terrain": {
+    "G": {
+      "texture": "textures/grass.png",
+      "diffuse": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "specular": 0.08
+    },
+    "F": {
+      "texture": "textures/forest.png",
+      "diffuse": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "specular": 0.06
+    },
+    "W": {
+      "texture": "textures/water.png",
+      "diffuse": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "specular": 0.24
+    },
+    "V": {
+      "texture": "textures/village.png",
+      "diffuse": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "specular": 0.09
+    }
+  }
+}
