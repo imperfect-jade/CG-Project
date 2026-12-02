@@ -2,6 +2,8 @@
 
 **责任目标：** 做出能完整游玩的普通模式：选地块、旋转、合法放置、边缘计分、三类任务、奖励、结算与重开。规则代码不依赖 SDL/GL，可由自动测试验证。玩法数值、模板和任务判定以 [玩法与地块规则](../GAMEPLAY_SPEC.md) 为准。
 
+下一阶段以 [Normal 规则版本 3 设计](../NORMAL_GAMEPLAY_V3_DESIGN.md) 为目标；下文 B3 的连通、布局、封闭环任务说明记录当前规则版本 2 的实现阶段，实现版本 3 时同步替换。
+
 ## 负责的目录与接口
 
 - 主责：`src/game/`、`src/app/normal_flow.*` 与 Normal 输入、`tests/test_session.cpp`、`tests/test_rules.cpp`、`tests/test_quest_session.cpp`。
