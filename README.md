@@ -2,7 +2,7 @@
 
 面向 **TRIMUI BRICK PRO** 的原创三维六边形地块游戏，作为计算机图形学课程项目开发。项目借鉴六边形拼接的玩法思路，自行实现游戏规则、三维场景与 OpenGL ES 渲染。
 
-> **项目状态：** Windows 最小预览已可构建并通过启动检查；普通模式和创作模式仍是占位画面。掌机移植尚未验证。本仓库的公开文档以 [项目开发总指导](docs/PROJECT_GUIDE.md) 为准。
+> **项目状态：** Windows 与 TRIMUI BRICK PRO 的最小预览均已启动验证；普通模式和创作模式仍是占位画面。本仓库的公开文档以 [项目开发总指导](docs/PROJECT_GUIDE.md) 为准。
 
 ## 游戏内容
 
@@ -34,7 +34,7 @@
 ctest --test-dir build\windows --output-on-failure
 ```
 
-首次构建会下载 SDL2 2.30.8 到 Git 忽略的 `third_party/`；已有同名压缩包时直接使用。`build/windows/` 包含程序、`assets/`、`SDL2.dll` 及所需 MinGW 运行库。方向键切换菜单，Enter/空格进入，Esc 返回或退出；手柄对应方向键、A 确认、B/Start 返回。`hexhaven.exe --smoke` 在创建 GLES 上下文并绘制三帧后退出，供启动检查使用。
+首次构建会下载 SDL2 2.30.8 到 Git 忽略的 `third_party/`；已有同名压缩包时直接使用。`build/windows/` 包含程序、`assets/`、`SDL2.dll` 及所需 MinGW 运行库。左右键切换横排菜单，Enter/空格进入，Esc 返回或退出；掌机方向键左右切换、实体 A 确认、实体 B/Start 返回。`hexhaven.exe --smoke` 在创建 GLES 上下文并绘制三帧后退出，供启动检查使用。
 
 ## 掌机构建与部署
 
@@ -45,7 +45,9 @@ Windows 预览确认后，启动 Docker Desktop，再运行：
 .\scripts\deploy-device.ps1 -HostIp <DEVICE_IP>
 ```
 
-构建脚本使用 Docker AArch64 工具链生成 `build/device/hexhaven` 和 `build/hexhaven-stock.zip`。部署脚本只更新应用目录，不删除设备存档。掌机图形、输入与文件结果必须实机验证；当前未完成该验证。
+若已为设备配置 SSH 密钥，可加上 `-IdentityFile <IDENTITY_FILE>`；密钥文件保存在 Git 忽略目录中，不纳入提交。
+
+构建脚本使用 Docker AArch64 工具链生成 `build/device/hexhaven` 和 `build/hexhaven-stock.zip`。部署脚本只更新应用目录，不删除设备存档。从掌机 **Apps 列表**启动程序；通过 SSH 后台直接启动会与原厂菜单同时绘制，不适合检验画面。首阶段实机结果见 [启动与输入验收记录](docs/BOOTSTRAP_VALIDATION.md)。后续图形、输入与文件功能仍须逐阶段实机验证。
 
 ## 仓库结构
 

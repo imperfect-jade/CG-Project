@@ -1,7 +1,7 @@
 #pragma once
 
 enum class Screen { Menu, Normal, Creative, Quit };
-enum class Action { Up, Down, Confirm, Back };
+enum class Action { Left, Right, Confirm, Back };
 
 struct AppState {
   Screen screen = Screen::Menu;

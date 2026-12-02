@@ -54,6 +54,8 @@ int main(int argc, char** argv) {
   SDL_GameController* controller = nullptr;
   for (int i = 0; i < SDL_NumJoysticks(); ++i)
     if (SDL_IsGameController(i)) { controller = SDL_GameControllerOpen(i); break; }
+  // Stock TRIMUI SDL reports the physical B as SDL A and physical A as SDL B.
+  const bool trimui_buttons = std::strcmp(SDL_GetCurrentVideoDriver(), "mali") == 0;
   AppState state;
   int frames = 0;
   int result = 0;
@@ -63,26 +65,29 @@ int main(int argc, char** argv) {
       if (event.type == SDL_QUIT) state.screen = Screen::Quit;
       if (event.type == SDL_KEYDOWN && !event.key.repeat) {
         switch (event.key.keysym.sym) {
-          case SDLK_UP: state.apply(Action::Up); break;
-          case SDLK_DOWN: state.apply(Action::Down); break;
+          case SDLK_LEFT: state.apply(Action::Left); break;
+          case SDLK_RIGHT: state.apply(Action::Right); break;
           case SDLK_RETURN: case SDLK_SPACE: state.apply(Action::Confirm); break;
           case SDLK_ESCAPE: state.apply(Action::Back); break;
         }
       }
       if (event.type == SDL_CONTROLLERBUTTONDOWN) {
         switch (event.cbutton.button) {
-          case SDL_CONTROLLER_BUTTON_DPAD_UP: state.apply(Action::Up); break;
-          case SDL_CONTROLLER_BUTTON_DPAD_DOWN: state.apply(Action::Down); break;
-          case SDL_CONTROLLER_BUTTON_A: state.apply(Action::Confirm); break;
-          case SDL_CONTROLLER_BUTTON_B: case SDL_CONTROLLER_BUTTON_START: state.apply(Action::Back); break;
+          case SDL_CONTROLLER_BUTTON_DPAD_LEFT: state.apply(Action::Left); break;
+          case SDL_CONTROLLER_BUTTON_DPAD_RIGHT: state.apply(Action::Right); break;
+          case SDL_CONTROLLER_BUTTON_A: state.apply(trimui_buttons ? Action::Back : Action::Confirm); break;
+          case SDL_CONTROLLER_BUTTON_B: state.apply(trimui_buttons ? Action::Confirm : Action::Back); break;
+          case SDL_CONTROLLER_BUTTON_BACK:
+          case SDL_CONTROLLER_BUTTON_START: state.apply(Action::Back); break;
         }
       }
     }
+    if (state.screen == Screen::Quit) break;
     const char* label = state.screen == Screen::Normal ? "Normal - Esc/B: menu" :
         state.screen == Screen::Creative ? "Creative - Esc/B: menu" :
-        state.selection == 0 ? "Menu: Normal - Up/Down, Enter/A, Esc/B" :
-        state.selection == 1 ? "Menu: Creative - Up/Down, Enter/A, Esc/B" :
-        "Menu: Exit - Up/Down, Enter/A";
+        state.selection == 0 ? "Menu: Normal - Left/Right, Enter/A, Esc/B" :
+        state.selection == 1 ? "Menu: Creative - Left/Right, Enter/A, Esc/B" :
+        "Menu: Exit - Left/Right, Enter/A";
     SDL_SetWindowTitle(window, label);
     int width, height;
     SDL_GL_GetDrawableSize(window, &width, &height);
@@ -98,7 +103,7 @@ int main(int argc, char** argv) {
       if (frames == 1) state.apply(Action::Confirm);
       if (frames == 2) {
         state.apply(Action::Back);
-        state.apply(Action::Down);
+        state.apply(Action::Right);
         state.apply(Action::Confirm);
       }
       if (frames >= 3) state.screen = Screen::Quit;
