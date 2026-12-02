@@ -2,7 +2,7 @@
 
 面向 **TRIMUI BRICK PRO** 的原创三维六边形地块游戏，作为计算机图形学课程项目开发。项目借鉴六边形拼接的玩法思路，自行实现游戏规则、三维场景与 OpenGL ES 渲染。
 
-> **项目状态：** 开发中。目前已完成需求、分工与仓库目录规划；可构建游戏版本将在首个里程碑加入。本仓库的公开文档以 [项目开发总指导](docs/PROJECT_GUIDE.md) 为准。
+> **项目状态：** Windows 最小预览已可构建并通过启动检查；普通模式和创作模式仍是占位画面。掌机移植尚未验证。本仓库的公开文档以 [项目开发总指导](docs/PROJECT_GUIDE.md) 为准。
 
 ## 游戏内容
 
@@ -22,7 +22,30 @@
 | 目标平台 | Windows 开发预览、TRIMUI BRICK PRO 原厂系统 |
 | 掌机构建 | Docker 中的 AArch64 交叉编译工具链 |
 
-项目不使用现成游戏引擎。构建与安装命令将在对应脚本加入后补充，并以本仓库源码的实际验证结果更新。
+项目不使用现成游戏引擎。当前最小程序用自写 GLSL ES 着色器、VBO/IBO 和深度测试绘制六棱柱，菜单提供普通模式、创作模式的占位入口。架构和本阶段验收见 [最小程序设计](docs/BOOTSTRAP_DESIGN.md)。
+
+## Windows 本机预览
+
+需要 CMake、MinGW g++ 和 PowerShell。运行：
+
+```powershell
+.\scripts\setup-windows.ps1
+.\build\windows\hexhaven.exe
+ctest --test-dir build\windows --output-on-failure
+```
+
+首次构建会下载 SDL2 2.30.8 到 Git 忽略的 `third_party/`；已有同名压缩包时直接使用。`build/windows/` 包含程序、`assets/`、`SDL2.dll` 及所需 MinGW 运行库。方向键切换菜单，Enter/空格进入，Esc 返回或退出；手柄对应方向键、A 确认、B/Start 返回。`hexhaven.exe --smoke` 在创建 GLES 上下文并绘制三帧后退出，供启动检查使用。
+
+## 掌机构建与部署
+
+Windows 预览确认后，启动 Docker Desktop，再运行：
+
+```powershell
+.\scripts\build-device.ps1
+.\scripts\deploy-device.ps1 -HostIp <DEVICE_IP>
+```
+
+构建脚本使用 Docker AArch64 工具链生成 `build/device/hexhaven` 和 `build/hexhaven-stock.zip`。部署脚本只更新应用目录，不删除设备存档。掌机图形、输入与文件结果必须实机验证；当前未完成该验证。
 
 ## 仓库结构
 

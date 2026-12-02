@@ -18,6 +18,7 @@ known_hosts
 /third_party/SDL2-*/
 /third_party/*.zip
 /device/Apps/Hexhaven/hexhaven
+/device/Apps/Hexhaven/assets/
 /device/Apps/Hexhaven/last-run.log
 /device/Apps/Hexhaven/saves/
 /device/Apps/Hexhaven/screenshots/

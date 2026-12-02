@@ -1,0 +1,13 @@
+FROM debian:bullseye
+RUN printf 'deb [check-valid-until=no] http://snapshot.debian.org/archive/debian/20260824T000000Z bullseye main\ndeb [check-valid-until=no] http://snapshot.debian.org/archive/debian-security/20260824T000000Z bullseye-security main\n' > /etc/apt/sources.list \
+    && dpkg --add-architecture arm64 \
+    && apt-get update \
+    && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+         cmake make g++-aarch64-linux-gnu pkg-config file \
+    && mkdir -p /tmp/sdl-debs /opt/arm64 \
+    && cd /tmp/sdl-debs \
+    && apt-get download libsdl2-dev:arm64 libsdl2-2.0-0:arm64 \
+    && for deb in *.deb; do dpkg-deb -x "$deb" /opt/arm64; done \
+    && cd / \
+    && rm -rf /tmp/sdl-debs /var/lib/apt/lists/*
+WORKDIR /work

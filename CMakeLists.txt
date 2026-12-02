@@ -1,0 +1,45 @@
+cmake_minimum_required(VERSION 3.18)
+project(hexhaven LANGUAGES CXX)
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+
+if(WIN32)
+  if(NOT EXISTS "${CMAKE_SOURCE_DIR}/third_party/SDL2-2.30.8/x86_64-w64-mingw32/lib/cmake/SDL2")
+    message(FATAL_ERROR "Run scripts/setup-windows.ps1 to prepare SDL2")
+  endif()
+  set(SDL2_DIR "${CMAKE_SOURCE_DIR}/third_party/SDL2-2.30.8/x86_64-w64-mingw32/lib/cmake/SDL2")
+  find_package(SDL2 CONFIG REQUIRED)
+  set(SDL_TARGET SDL2::SDL2)
+else()
+  find_package(PkgConfig REQUIRED)
+  pkg_check_modules(SDL2 REQUIRED IMPORTED_TARGET sdl2)
+  set(SDL_TARGET PkgConfig::SDL2)
+endif()
+
+add_library(hexhaven_core src/scene/hex_mesh.cpp src/app/app_state.cpp)
+target_include_directories(hexhaven_core PUBLIC src)
+add_executable(hexhaven src/app/main.cpp src/render/renderer.cpp)
+target_include_directories(hexhaven PRIVATE src)
+if(CMAKE_CROSSCOMPILING)
+  target_include_directories(hexhaven PRIVATE /opt/arm64/usr/include/aarch64-linux-gnu)
+endif()
+if(WIN32)
+  target_link_libraries(hexhaven PRIVATE hexhaven_core SDL2::SDL2main ${SDL_TARGET})
+  add_custom_command(TARGET hexhaven POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+      "${CMAKE_SOURCE_DIR}/third_party/SDL2-2.30.8/x86_64-w64-mingw32/bin/SDL2.dll"
+      "$<TARGET_FILE_DIR:hexhaven>")
+endif()
+if(NOT WIN32)
+  target_link_libraries(hexhaven PRIVATE hexhaven_core ${SDL_TARGET})
+endif()
+add_custom_target(copy_assets ALL
+  COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_SOURCE_DIR}/assets" "$<TARGET_FILE_DIR:hexhaven>/assets"
+  DEPENDS hexhaven)
+
+include(CTest)
+if(BUILD_TESTING)
+  add_executable(test_core tests/test_core.cpp)
+  target_link_libraries(test_core PRIVATE hexhaven_core)
+  add_test(NAME core COMMAND test_core)
+endif()
