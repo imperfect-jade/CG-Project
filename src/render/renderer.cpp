@@ -29,6 +29,7 @@ std::array<const char*, 7> glyph(char c) {
     case 'A': return {".###.","#...#","#...#","#####","#...#","#...#","#...#"};
     case 'B': return {"####.","#...#","#...#","####.","#...#","#...#","####."};
     case 'C': return {".####","#....","#....","#....","#....","#....",".####"};
+    case 'D': return {"####.","#...#","#...#","#...#","#...#","#...#","####."};
     case 'E': return {"#####","#....","#....","####.","#....","#....","#####"};
     case 'I': return {"#####","..#..","..#..","..#..","..#..","..#..","#####"};
     case 'K': return {"#...#","#..#.","#.#..","##...","#.#..","#..#.","#...#"};
@@ -36,10 +37,13 @@ std::array<const char*, 7> glyph(char c) {
     case 'M': return {"#...#","##.##","#.#.#","#.#.#","#...#","#...#","#...#"};
     case 'N': return {"#...#","##..#","#.#.#","#..##","#...#","#...#","#...#"};
     case 'O': return {".###.","#...#","#...#","#...#","#...#","#...#",".###."};
+    case 'P': return {"####.","#...#","#...#","####.","#....","#....","#...."};
     case 'R': return {"####.","#...#","#...#","####.","#.#..","#..#.","#...#"};
+    case 'S': return {".####","#....","#....",".###.","....#","....#","####."};
     case 'T': return {"#####","..#..","..#..","..#..","..#..","..#..","..#.."};
     case 'V': return {"#...#","#...#","#...#","#...#","#...#",".#.#.","..#.."};
     case 'X': return {"#...#","#...#",".#.#.","..#..",".#.#.","#...#","#...#"};
+    case 'Y': return {"#...#","#...#",".#.#.","..#..","..#..","..#..","..#.."};
     default: return {".....",".....",".....",".....",".....",".....","....."};
   }
 }
@@ -68,7 +72,7 @@ void append_label(Mesh& mesh, const char* word, float center_x, float bottom_y) 
 }
 }  // namespace
 
-bool Renderer::init(const Mesh& mesh, const std::string& asset_dir, std::string& error) {
+bool Renderer::init(const Mesh& mesh, const Mesh& task_mesh, const std::string& asset_dir, std::string& error) {
 #define LOAD(field, symbol) \
   gl_.field = reinterpret_cast<decltype(gl_.field)>(SDL_GL_GetProcAddress(#symbol)); \
   if (!gl_.field) { error = "Missing GLES function: " #symbol; return false; }
@@ -90,6 +94,7 @@ bool Renderer::init(const Mesh& mesh, const std::string& asset_dir, std::string&
   LOAD(get_uniform, glGetUniformLocation)
   LOAD(uniform_matrix, glUniformMatrix4fv)
   LOAD(uniform3, glUniform3f)
+  LOAD(uniform1, glUniform1f)
   LOAD(enable_attrib, glEnableVertexAttribArray)
   LOAD(attrib_pointer, glVertexAttribPointer)
   LOAD(draw_elements, glDrawElements)
@@ -144,8 +149,15 @@ bool Renderer::init(const Mesh& mesh, const std::string& asset_dir, std::string&
   mvp_location_ = gl_.get_uniform(program_, "u_mvp");
   offset_location_ = gl_.get_uniform(program_, "u_offset");
   tint_location_ = gl_.get_uniform(program_, "u_tint");
+  rotation_location_ = gl_.get_uniform(program_, "u_rotation");
   Mesh combined = mesh;
   index_count_ = static_cast<GLsizei>(mesh.indices.size());
+  task_index_start_ = static_cast<GLsizei>(combined.indices.size());
+  task_index_count_ = static_cast<GLsizei>(task_mesh.indices.size());
+  const auto vertex_offset = static_cast<unsigned short>(combined.vertices.size());
+  combined.vertices.insert(combined.vertices.end(), task_mesh.vertices.begin(), task_mesh.vertices.end());
+  for (unsigned short index : task_mesh.indices)
+    combined.indices.push_back(static_cast<unsigned short>(vertex_offset + index));
   const char* labels[] = {"NORMAL", "CREATIVE", "EXIT"};
   for (int i = 0; i < 3; ++i) {
     label_start_[i] = static_cast<GLsizei>(combined.indices.size());
@@ -155,6 +167,13 @@ bool Renderer::init(const Mesh& mesh, const std::string& asset_dir, std::string&
   for (int i = 3; i < 5; ++i) {
     label_start_[i] = static_cast<GLsizei>(combined.indices.size());
     append_label(combined, i == 3 ? "A ENTER B BACK" : "B BACK", 0.0f, -0.84f);
+    label_count_[i] = static_cast<GLsizei>(combined.indices.size()) - label_start_[i];
+  }
+  const char* normal_labels[] = {"A PLACE B BACK Y MARK", "READY", "PLACED"};
+  const float normal_y[] = {-0.84f, 0.75f, 0.75f};
+  for (int i = 5; i < 8; ++i) {
+    label_start_[i] = static_cast<GLsizei>(combined.indices.size());
+    append_label(combined, normal_labels[i - 5], 0.0f, normal_y[i - 5]);
     label_count_[i] = static_cast<GLsizei>(combined.indices.size()) - label_start_[i];
   }
   gl_.gen_buffers(1, &vertex_buffer_);
@@ -167,7 +186,7 @@ bool Renderer::init(const Mesh& mesh, const std::string& asset_dir, std::string&
   return true;
 }
 
-void Renderer::draw(const AppState& state, int width, int height) {
+void Renderer::draw(const AppState& state, const NormalDemo& demo, const Camera& camera, int width, int height) {
   if (width <= 0 || height <= 0) return;
   gl_.viewport(0, 0, width, height);
   gl_.clear_color(0.10f, 0.13f, 0.18f, 1.0f);
@@ -178,7 +197,7 @@ void Renderer::draw(const AppState& state, int width, int height) {
                              0, 0, -1.002002f, -1, 0, 0, -0.2002002f, 0};
   const Matrix view = {1, 0, 0, 0, 0, 0.857493f, 0.514496f, 0,
                        0, -0.514496f, 0.857493f, 0, 0, 0, -5.830952f, 1};
-  const Matrix mvp = multiply(projection, view);
+  const Matrix mvp = multiply(projection, state.screen == Screen::Normal ? camera.view_matrix() : view);
   gl_.use_program(program_);
   gl_.uniform_matrix(mvp_location_, 1, GL_FALSE, mvp.data());
   gl_.bind_buffer(GL_ARRAY_BUFFER, vertex_buffer_);
@@ -187,6 +206,7 @@ void Renderer::draw(const AppState& state, int width, int height) {
   gl_.enable_attrib(1);
   gl_.attrib_pointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(Vertex), reinterpret_cast<void*>(offsetof(Vertex, position)));
   gl_.attrib_pointer(1, 3, GL_FLOAT, GL_FALSE, sizeof(Vertex), reinterpret_cast<void*>(offsetof(Vertex, color)));
+  gl_.uniform1(rotation_location_, 0.0f);
   const int count = state.screen == Screen::Menu ? 3 : 1;
   for (int i = 0; i < count; ++i) {
     gl_.uniform3(offset_location_, count == 3 ? (i - 1) * 2.2f : 0.0f, 0, 0);
@@ -196,10 +216,20 @@ void Renderer::draw(const AppState& state, int width, int height) {
     gl_.uniform3(tint_location_, shade * red, shade, shade * blue);
     gl_.draw_elements(GL_TRIANGLES, index_count_, GL_UNSIGNED_SHORT, nullptr);
   }
+  if (state.screen == Screen::Normal) {
+    gl_.uniform3(offset_location_, 1.7320508f, demo.placed ? 0.0f : 0.35f, 0.0f);
+    gl_.uniform3(tint_location_, demo.highlight ? 1.55f : 1.0f,
+                                demo.highlight ? 1.45f : 1.0f,
+                                demo.highlight ? 0.55f : 1.0f);
+    gl_.uniform1(rotation_location_, demo.angle_radians());
+    gl_.draw_elements(GL_TRIANGLES, task_index_count_, GL_UNSIGNED_SHORT,
+        reinterpret_cast<const void*>(static_cast<std::size_t>(task_index_start_) * sizeof(unsigned short)));
+    gl_.uniform1(rotation_location_, 0.0f);
+  }
   const Matrix identity = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
   gl_.uniform_matrix(mvp_location_, 1, GL_FALSE, identity.data());
-  const int first = count == 3 ? 0 : state.screen == Screen::Creative ? 1 : 0;
-  const int last = count == 3 ? 3 : first + 1;
+  const int first = count == 3 ? 0 : state.screen == Screen::Creative ? 1 : 8;
+  const int last = count == 3 ? 3 : state.screen == Screen::Creative ? 2 : 8;
   for (int i = first; i < last; ++i) {
     gl_.uniform3(offset_location_, count == 3 ? 0.0f : -((i - 1) * 0.49f), 0, 0);
     const float light = count == 3 && i != state.selection ? 0.45f : 1.0f;
@@ -207,11 +237,17 @@ void Renderer::draw(const AppState& state, int width, int height) {
     gl_.draw_elements(GL_TRIANGLES, label_count_[i], GL_UNSIGNED_SHORT,
         reinterpret_cast<const void*>(static_cast<std::size_t>(label_start_[i]) * sizeof(unsigned short)));
   }
-  const int footer = count == 3 ? 3 : 4;
+  const int footer = count == 3 ? 3 : state.screen == Screen::Creative ? 4 : 5;
   gl_.uniform3(offset_location_, 0, 0, 0);
   gl_.uniform3(tint_location_, 0.7f, 0.7f, 0.7f);
   gl_.draw_elements(GL_TRIANGLES, label_count_[footer], GL_UNSIGNED_SHORT,
       reinterpret_cast<const void*>(static_cast<std::size_t>(label_start_[footer]) * sizeof(unsigned short)));
+  if (state.screen == Screen::Normal) {
+    const int status = demo.placed ? 7 : 6;
+    gl_.uniform3(tint_location_, 1.0f, 1.0f, 1.0f);
+    gl_.draw_elements(GL_TRIANGLES, label_count_[status], GL_UNSIGNED_SHORT,
+        reinterpret_cast<const void*>(static_cast<std::size_t>(label_start_[status]) * sizeof(unsigned short)));
+  }
 }
 
 void Renderer::shutdown() {

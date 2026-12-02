@@ -1,4 +1,5 @@
 #pragma once
+#include <array>
 #include <vector>
 
 struct Vertex {
@@ -12,3 +13,4 @@ struct Mesh {
 };
 
 Mesh make_hex_prism(float radius, float height);
+Mesh make_terrain_hex(const std::array<char, 6>& edges, float radius, float height);

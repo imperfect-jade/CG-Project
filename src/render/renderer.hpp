@@ -1,6 +1,8 @@
 #pragma once
 #include "app/app_state.hpp"
 #include "scene/hex_mesh.hpp"
+#include "scene/camera.hpp"
+#include "game/normal_demo.hpp"
 
 #include <SDL.h>
 #include "gles.hpp"
@@ -9,8 +11,8 @@
 
 class Renderer {
  public:
-  bool init(const Mesh& mesh, const std::string& asset_dir, std::string& error);
-  void draw(const AppState& state, int width, int height);
+  bool init(const Mesh& mesh, const Mesh& task_mesh, const std::string& asset_dir, std::string& error);
+  void draw(const AppState& state, const NormalDemo& demo, const Camera& camera, int width, int height);
   void shutdown();
 
  private:
@@ -33,6 +35,7 @@ class Renderer {
     decltype(&glGetUniformLocation) get_uniform{};
     decltype(&glUniformMatrix4fv) uniform_matrix{};
     decltype(&glUniform3f) uniform3{};
+    decltype(&glUniform1f) uniform1{};
     decltype(&glEnableVertexAttribArray) enable_attrib{};
     decltype(&glVertexAttribPointer) attrib_pointer{};
     decltype(&glDrawElements) draw_elements{};
@@ -48,9 +51,12 @@ class Renderer {
   GLuint vertex_buffer_ = 0;
   GLuint index_buffer_ = 0;
   GLsizei index_count_ = 0;
-  std::array<GLsizei, 5> label_start_{};
-  std::array<GLsizei, 5> label_count_{};
+  GLsizei task_index_start_ = 0;
+  GLsizei task_index_count_ = 0;
+  std::array<GLsizei, 8> label_start_{};
+  std::array<GLsizei, 8> label_count_{};
   GLint mvp_location_ = -1;
   GLint offset_location_ = -1;
   GLint tint_location_ = -1;
+  GLint rotation_location_ = -1;
 };

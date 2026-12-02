@@ -15,8 +15,4 @@ cmake -S $project -B $build -G 'MinGW Makefiles'
 if ($LASTEXITCODE -ne 0) { throw 'CMake configure failed' }
 cmake --build $build --parallel 4
 if ($LASTEXITCODE -ne 0) { throw 'Windows build failed' }
-$compilerDir = Split-Path -Parent (Get-Command g++.exe -ErrorAction Stop).Source
-foreach ($runtime in @('libstdc++-6.dll', 'libgcc_s_seh-1.dll', 'libwinpthread-1.dll')) {
-  Copy-Item -LiteralPath (Join-Path $compilerDir $runtime) -Destination (Join-Path $build $runtime) -Force
-}
 Write-Host "Ready: $(Join-Path $build 'hexhaven.exe')"
