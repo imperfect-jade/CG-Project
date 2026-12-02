@@ -73,6 +73,7 @@ docs/                 公开设计、分工、验收与交付文档
 
 - [项目开发总指导](docs/PROJECT_GUIDE.md)：目标、架构、里程碑、验收及协作约定
 - [普通模式玩法与地块规则](docs/GAMEPLAY_SPEC.md)：拼接、计分、任务与资源分类的统一依据
+- [Normal 模式运行与渲染设计](docs/NORMAL_MODE_DESIGN.md)：整局流程、种子、控制、任务顺序和占位纹理管线
 - [美术资源与地块接缝规范](docs/ART_PIPELINE.md)：连续地形、多套美术资源包及导入接口
 - [A：图形与平台](docs/roles/A_GRAPHICS.md)
 - [B：玩法与交互](docs/roles/B_GAMEPLAY.md)
