@@ -112,7 +112,7 @@ flowchart LR
   hud --> present
 ```
 
-当前 `Mesh` 顶点只有位置和颜色、shader 也只有颜色输入，**四张占位 PNG 还未进入运行时绘制**。正式 Normal 需要为顶面扇区加入 UV 和法线，读取 `assets/packs/test_placeholder/manifest.json` 中的四类纹理及 diffuse/specular 参数；解码后上传为 GLES2 纹理。场景提供初始方向光，shader 用法线、纹理、diffuse/specular 计算基础光照。地形绘制按 G/F/W/V 分组，已放棋盘只在放置后更新对应几何；候选块单独更新位置、旋转和提示。相邻同类边的地表出口应连续，匹配边断开遮挡连接的键帽外沿；异类接缝保留明确分界。纹理 UV 使用同一世界尺度，避免同类相邻块在边界处出现明显错位。任务标记和高亮由独立数据绘制，不烘焙进地形纹理。
+当前 `Mesh` 顶点只有位置和颜色、shader 也只有颜色输入，**四张占位 PNG 还未进入运行时绘制**。正式 Normal 需要为顶面扇区加入 UV 和法线，读取 `assets/packs/test_placeholder/manifest.json` 中的四类纹理及 diffuse/specular 参数；解码后上传为 GLES2 纹理。场景提供初始方向光，shader 用法线、纹理、diffuse/specular 计算基础光照。地形绘制按 G/F/W/V 分组，已放棋盘只在放置后更新对应几何；候选块单独更新位置、旋转和提示。相邻同类边的地表出口应连续，匹配边断开遮挡连接的边缘断面；异类接缝保留明确分界。纹理 UV 使用同一世界尺度，避免同类相邻块在边界处出现明显错位。任务标记和高亮由独立数据绘制，不烘焙进地形纹理。
 
 `test_placeholder` 是项目自己生成的四张 256×256 RGB PNG：浅绿草纹、深绿叶纹、蓝色水纹和暖色石纹。**本阶段交付仅要求这四张纹理在 Normal 中可见并验证接缝**；正式 `cozy` 包、第二套包以及导入/切换功能仍按 [ART_PIPELINE.md](ART_PIPELINE.md) 的后续里程碑实施。运行时 PNG 解码器的具体选型在实施计划中按 Windows/掌机交叉构建和许可确定；不引入第二套与本设计并行的旧渲染路径。
 
