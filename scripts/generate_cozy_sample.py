@@ -248,6 +248,96 @@ def house(name, roof, shutters, barn=False):
                                    (.148,.141,.238,.027),(.160,.111,.218,.024)],roof)
     mesh.save(name)
 
+def rounded_form(mesh, center, radii, color, tilt=0, yaw=0, sides=10):
+    """A faceted oval with a closed silhouette, oriented along local X."""
+    cx, cy, cz = center
+    rx, ry, rz = radii
+    rings = []
+    for latitude in (-83, -49, -15, 20, 55, 83):
+        lat = math.radians(latitude)
+        ring = []
+        for i in range(sides):
+            lon = math.tau*i/sides
+            x = rx*math.cos(lat)*math.cos(lon)
+            y = ry*math.sin(lat)
+            z = rz*math.cos(lat)*math.sin(lon)
+            xx = x*math.cos(tilt)-y*math.sin(tilt)
+            yy = x*math.sin(tilt)+y*math.cos(tilt)
+            ring.append((cx+xx*math.cos(yaw)-z*math.sin(yaw), cy+yy,
+                         cz+xx*math.sin(yaw)+z*math.cos(yaw)))
+        rings.append(ring)
+    mesh.hull(rings, [color])
+
+
+def duckling():
+    mesh = Mesh()
+    rounded_form(mesh, (0,.043,0), (.093,.044,.054), '#e9ae48')
+    rounded_form(mesh, (-.074,.055,0), (.040,.021,.028), '#dc9a40', tilt=-.42)
+    for side in (-1,1):
+        rounded_form(mesh, (-.015,.054,side*.041), (.053,.025,.015), '#f6c661', tilt=-.16)
+    rounded_form(mesh, (.055,.103,0), (.052,.055,.050), '#ffdb7a')
+    rounded_form(mesh, (.108,.090,0), (.033,.011,.022), '#dc8547')
+    for side in (-1,1):
+        rounded_form(mesh, (.078,.112,side*.042), (.007,.008,.005), '#483d33', sides=8)
+    mesh.save('duckling')
+
+
+def fawn():
+    mesh = Mesh()
+    coat = '#b7764b'
+    for x in (-.058,.054):
+        for side in (-1,1):
+            z = side*.031
+            step = side*(.012 if x>0 else -.015)
+            foot = step-(.014 if x<0 else 0)
+            leg = [(0,.010,foot,0),(.016,.009,foot,0),(.070,.009,step,0),
+                   (.099,.011,-.007 if x<0 else .005,0),(.143,.019,0,0)]
+            mesh.lathe(x,z,leg,7,5,[coat])
+            mesh.lathe(x,z,[(0,.011,foot+.002,0),(.012,.009,foot,0)],7,5,['#604d40'])
+    rounded_form(mesh, (0,.150,0), (.096,.053,.047),coat)
+    rounded_form(mesh, (-.086,.167,0), (.031,.014,.013),'#f5dfb0',tilt=-.65)
+    rounded_form(mesh, (.062,.190,0), (.053,.029,.033),coat,tilt=.98)
+    rounded_form(mesh, (.090,.236,0), (.049,.040,.034),'#c58958',tilt=-.15)
+    rounded_form(mesh, (.126,.229,0), (.027,.020,.024),'#eacda3')
+    rounded_form(mesh, (.147,.230,0), (.011,.010,.017),'#584a40')
+    for side in (-1,1):
+        rounded_form(mesh, (.103,.245,.030*side), (.007,.008,.005),'#40372f',sides=8)
+        rounded_form(mesh, (.066,.267,.030*side), (.032,.012,.013),
+                     coat,tilt=-.54,yaw=-side*.62)
+        rounded_form(mesh, (.068,.272,.031*side), (.021,.007,.009),
+                     '#e5b799',tilt=-.54,yaw=-side*.62)
+        for x, y in [(-.060,.170),(-.033,.180),(-.006,.185),(-.045,.162)]:
+            shell = max(0,1-(x/.096)**2-((y-.150)/.053)**2)
+            rounded_form(mesh,(x,y,side*.047*math.sqrt(shell)),(.005,.005,.004),
+                         '#f8e8c3',sides=6)
+    mesh.save('fawn')
+
+
+def wildflower_patch():
+    mesh = Mesh()
+    blossoms = [(-.068,-.026,.061,'#e95f67'),(-.032,-.050,.086,'#f28379'),
+                (.004,-.021,.073,'#df5965'),(.050,.012,.058,'#9577cb'),
+                (.078,.028,.073,'#a183d0'),(-.032,.035,.049,'#ffbc43')]
+    for i,(x,z,h,tint) in enumerate(blossoms):
+        mesh.lathe(x,z,[(0,.0028,0,0),(h,.0016,.005,0)],5,i,['#799153'])
+        leaf = [(x-.020,h*.43,z-.004),(x-.010,h*.38,z+.006),
+                (x,h*.35,z),(x-.009,h*.47,z-.006)]
+        mesh.faces.append((leaf,'#779754'))
+        for j in range(5):
+            angle = math.tau*j/5+i
+            ca, sa = math.cos(angle), math.sin(angle)
+            # A cupped petal with a broad lip and a crease down the middle.
+            profile = [(0,0,0),(.011,-.009,.002),(.023,-.010,.006),
+                       (.029,0,.008),(.023,.010,.006),(.011,.009,.002)]
+            rim = [(x+.005+u*ca-v*sa,h+dy,z+u*sa+v*ca) for u,v,dy in profile]
+            fold = (x+.005+.017*ca,h+.001,z+.017*sa)
+            for k,point in enumerate(rim):
+                mesh.faces.append(([fold,rim[(k+1)%len(rim)],point],tint))
+        mesh.lathe(x+.005,z,[(h+.001,.005,0,0),(h+.005,.007,0,0),
+                             (h+.009,.004,0,0)],6,i,['#ffda68'])
+    mesh.save('wildflowers')
+
+
 def bankside():
     m=Mesh()
     for x,z,r,h in [(0,0,.069,.07),(.073,.024,.041,.042),(-.042,.048,.031,.034)]:
@@ -277,5 +367,8 @@ if __name__=='__main__':
     maple('maple_gold', ['#c78340','#e3a347','#f0bc5b','#f6d37c'], 41)
     fir()
     bankside()
+    wildflower_patch()
+    duckling()
+    fawn()
     house('cottage','#c97b5c','#71958a')
     house('byre','#989383','#ac8062',True)

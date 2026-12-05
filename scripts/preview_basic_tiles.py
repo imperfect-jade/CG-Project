@@ -16,15 +16,18 @@ TERRAINS = [('G', 'grass', '草地'), ('F', 'forest', '林地'),
             ('W', 'water', '水系'), ('V', 'village', '聚落')]
 # Instances use the same radius-one footprint and Y-up coordinates as the pack.
 LAYOUTS = {
-    'G': [('meadow_flowers', x, z, scale, yaw) for x,z,scale,yaw in [
+    'G': [('wildflowers', x, z, scale, yaw) for x,z,scale,yaw in [
         (-.51,-.27,1.25,.4),(-.42,-.33,.82,1.4),(.33,-.45,.78,.3),
         (.45,.15,1.20,1.2),(.56,.23,.95,-.5),(-.25,.48,1.55,.8),
         (-.37,.40,.9,2.5),(-.16,.55,.75,1.5)]],
     'F': [('maple_gold',-.41,-.34,1.12,.5), ('tree_pine',.02,-.49,1.08,1.3),
           ('tree_round',.42,-.21,1.00,-1.2), ('maple_gold',.52,.14,.76,.1),
-          ('tree_round',-.49,.11,.86,2.1), ('maple_gold',-.18,.45,.87,-1.4)],
+          ('tree_round',-.49,.11,.86,2.1), ('maple_gold',-.32,.42,.79,-1.4),
+          ('fawn',.22,.46,1.12,.40), ('fawn',.01,.10,.89,2.67)],
     'W': [('shore_stones',-.40,.24,1.02,.55),('reeds',-.45,.20,1.18,1.5),
-          ('shore_stones',.38,-.38,.68,.2),('reeds',.40,-.40,.74,.9)],
+          ('shore_stones',.38,-.38,.68,.2),('reeds',.40,-.40,.74,.9),
+          ('duckling',.27,.17,1.08,.20), ('duckling',.012,.11,.86,.37),
+          ('duckling',-.20,-.02,.81,.61)],
     'V': [('cottage',-.39,-.21,1.04,-.62), ('byre',.035,-.51,.95,.24),
           ('cottage',.43,.25,.85,.76),('meadow_flowers',-.31,.38,.94,.6)]
 }
@@ -62,6 +65,16 @@ def surface(code, texture, x, z):
             for radius in (.135,.178):
                 arc=np.maximum(0,(x-a)/radius+.28)*np.exp(-((dist-radius)/.004)**2)
                 rgb += np.minimum(arc,1)[...,None]*[20,18,12]
+        # Two short crests trail the stern, aligned with each duck's heading.
+        for name, cx, cz, scale, yaw in LAYOUTS['W']:
+            if name != 'duckling':
+                continue
+            dx, dz = (x-cx)/scale, (z-cz)/scale
+            aft = -(dx*math.cos(yaw)+dz*math.sin(yaw))
+            lateral = np.abs(-dx*math.sin(yaw)+dz*math.cos(yaw))
+            span = np.clip((aft-.03)/.05,0,1)*np.clip((.21-aft)/.11,0,1)
+            crest = np.exp(-((lateral-.023-.36*aft)/.005)**2)
+            rgb += (crest*span)[...,None]*[44,35,20]
     return Image.fromarray(rgb.clip(0,255).astype('uint8'))
 
 
