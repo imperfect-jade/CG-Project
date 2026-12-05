@@ -89,57 +89,123 @@ def fir():
         m.lathe(.006*j,0,[(y,r*.40,0,0),(y+.012,r,0,0),(y+.07,r*.72,0,0),(y+.19,.008,.006,0)],9,j,[c],.19)
     m.save('tree_pine')
 
+def soft_section(x, y, z, width, depth, radius):
+    """Rounded rectangular footprint, counterclockwise in the XZ plane."""
+    rx = min(radius, width * .48)
+    rz = min(radius, depth * .48)
+    ring = []
+    for quadrant, (sx, sz) in enumerate(((1, 1), (-1, 1), (-1, -1), (1, -1))):
+        for step in range(4):
+            angle = (quadrant + step / 3) * math.pi / 2
+            ring.append((x + sx * (width / 2 - rx) + rx * math.cos(angle),
+                         y, z + sz * (depth / 2 - rz) + rz * math.sin(angle)))
+    return ring
+
+
+def soft_volume(mesh, x, z, sections, color):
+    mesh.hull([soft_section(x, y, z, w, d, r) for y, w, d, r in sections], [color])
+
+
+def arch(mesh, x, bottom, z, width, height, thickness, color):
+    """Extrude a round-headed doorway/window along the front of the house."""
+    r = width / 2
+    spring = bottom + height - r
+    profile = [(x-r, bottom), (x+r, bottom)]
+    for i in range(11):
+        angle = math.pi * i / 10
+        profile.append((x+r*math.cos(angle), spring+r*math.sin(angle)))
+    front = [(a,b,z) for a,b in profile]
+    back = [(a,b,z-thickness) for a,b in profile]
+    mesh.faces.extend([(front,color), (back[::-1],color)])
+    for i in range(len(front)):
+        j = (i+1) % len(front)
+        mesh.faces.append(([front[i],back[i],back[j],front[j]],color))
+
+
+def cottage_window(mesh, x, z, width, sill, shutter):
+    arch(mesh,x,sill,z,width,.080,.009,'#af8865')
+    arch(mesh,x,sill+.006,z+.002,width-.011,.068,.003,'#ffd89a')
+    mesh.block(x,sill+.008,z+.003,.004,.057,.004,'#b8986c')
+    mesh.block(x,sill+.041,z+.004,width-.010,.004,.003,'#c1a278')
+    for sign in (-1,1):
+        arch(mesh,x+sign*(width/2+.011),sill,z-.002,.018,.057,.006,shutter)
+    soft_volume(mesh,x,z+.006,[(sill-.015,width+.016,.024,.006),
+                               (sill-.003,width+.026,.032,.008)],'#ad7050')
+    for i in range(5):
+        dx = (i-2)*width*.20
+        y = sill + (.005 if i%2 else 0)
+        mesh.lathe(x+dx,z+.013,[(y-.008,.009,0,0),(y,.008,0,0),(y+.005,.004,0,0)],
+                   5,i,['#839763'])
+        if i%2==0:
+            mesh.lathe(x+dx,z+.014,[(y+.003,.004,0,0),(y+.008,.006,0,0),(y+.012,.003,0,0)],
+                       5,i,['#e9ab88'])
+
+
 def house(name, roof, shutters, barn=False):
-    m=Mesh()
-    w,d,h=(.40,.34,.23) if barn else (.36,.27,.24)
-    m.block(0,0,0,w+.02,.035,d+.02,'#ad9b83')
-    m.block(0,.035,0,w,h-.035,d,'#eddbb8')
-    # A gabled prism with projecting eaves, a dark fascia and a clay ridge.
-    def gable(width,depth,eave,ridge,colors):
-        a,b=width/2,depth/2
-        front=[(-a,eave,b),(a,eave,b),(.027,ridge,b)]
-        back=[(x,y,-b) for x,y,_ in front]
-        m.faces.extend([(front,colors[0]),(back[::-1],colors[0]),
-                        ([front[2],front[1],back[1],back[2]],colors[1]),
-                        ([front[0],front[2],back[2],back[0]],colors[2]),
-                        ([front[1],front[0],back[0],back[1]],colors[2])])
-    gable(w,d,h-.003,h+.149,['#e6ceaa']*3)
-    gable(w+.064,d+.067,h-.014,h+.168,[roof,roof,roof])
-    # Broken rows of clay/slate tiles catch the light along the roof pitch.
-    for side in (-1,1):
-        eave=side*(w+.064)/2
-        for row in range(1,5):
-            t=row/5
-            xx=eave*(1-t)+.027*t
-            yy=h-.014+.182*t
-            for col in range(4):
-                if (row+col+(1 if side>0 else 0))%3: continue
-                z=-d*.40+col*d*.23
-                m.faces.append(([(xx,yy+.002,z),(xx,yy+.002,z+.043),
-                                (xx+(0.027-eave)*.04,yy+.009,z+.043),(xx+(.027-eave)*.04,yy+.009,z)],
-                               '#c88468' if not barn else '#889a9a'))
-    m.block(.027,h+.154,0,.025,.015,d+.076,roof)
-    m.block(-.09,h+.054,-.055,.046,.14,.047,'#c59d83')
-    m.block(-.09,h+.181,-.055,.058,.018,.059,'#9b7666')
-    for x in (-w/2+.009,w/2-.009):
-        m.block(x,.035,d/2,.014,h-.036,.013,'#af9477')
-    m.block(-.045,.026,d/2,.076,.146,.014,'#785e50')
-    m.block(-.045,.027,d/2+.009,.053,.13,.009,shutters)
-    for x in (.10,-.13):
-        m.block(x,.127,d/2+.007,.060,.068,.008,'#655f51')
-        m.block(x,.134,d/2+.013,.038,.053,.004,'#99bcb3')
-        for sign in (-1,1):
-            m.block(x+sign*.040,.125,d/2+.008,.016,.070,.012,shutters)
-        m.block(x,.12,d/2+.011,.084,.008,.022,'#e8d6b3')
-    for z in (-.073,.065):
-        m.block(w/2,.113,z,.009,.065,.059,'#71908a')
-    m.block(-.045,0,d/2+.036,.106,.016,.069,'#b6aa94')
+    mesh = Mesh()
+    width, depth, eave = (.433,.312,.192) if barn else (.362,.286,.213)
+    front = depth/2
+    soft_volume(mesh,0,0,[(0,width-.006,depth-.006,.034),
+                          (.012,width+.009,depth+.009,.041),
+                          (.034,width+.005,depth+.005,.040)],'#b4a18b')
+    soft_volume(mesh,0,0,[(.029,width-.002,depth-.002,.038),
+                          (.048,width,depth,.042),
+                          (eave,width-.008,depth-.008,.037)],'#efd7ad')
+    # The rolled edge curves outwards then tapers over several sections to a short ridge.
+    roof_w, roof_d = width+.063, depth+.070
+    rise = .135 if barn else .181
+    rows = [(-.015,.948,.96,.050),(-.011,.987,.99,.058),
+            (-.003,1,1,.062),(.006,.995,.998,.062),
+            (.12*rise,.94,.974,.068),(.39*rise,.75,.925,.073),
+            (.72*rise,.49,.845,.073),(.91*rise,.29,.744,.058),
+            (.98*rise,.18,.675,.044),(rise,.105,.60,.028)]
+    rings = [soft_section(0,eave+y,0,w*roof_w,d*roof_d,r) for y,w,d,r in rows]
+    mesh.hull(rings,[roof])
+    # Shallow dormer above the front door. Taper the hood back into the roof.
+    door_x = -.040 if barn else -.048
+    dormer_z = front + .044
+    arch(mesh,door_x,eave-.012,dormer_z,.100,.103,.077,'#ddbd98')
+    arch(mesh,door_x,eave+.010,dormer_z+.002,.054,.060,.005,'#886e58')
+    arch(mesh,door_x,eave+.015,dormer_z+.004,.041,.049,.005,'#f5d199')
+    for i in range(10):
+        a,b = (i*math.pi/10,(i+1)*math.pi/10)
+        def hood(angle,z,r,height):
+            return (door_x+r*math.cos(angle),eave+.029+height*math.sin(angle),z)
+        mesh.faces.append(([hood(a,dormer_z+.009,.059,.069),hood(b,dormer_z+.009,.059,.069),
+                            hood(b,front-.063,.056,.066),hood(a,front-.063,.056,.066)],
+                           '#c78e72' if not barn else '#90a3a1'))
+        mesh.faces.append(([hood(a,dormer_z+.009,.059,.069),hood(b,dormer_z+.009,.059,.069),
+                            hood(b,dormer_z+.009,.052,.061),hood(a,dormer_z+.009,.052,.061)],
+                           '#aa735d' if not barn else '#6e8383'))
+    brick='#c19479'
+    cx,cz = (.083,-.063) if barn else (-.073,-.045)
+    top=eave+rise+.045
+    soft_volume(mesh,cx,cz,[(eave+.033,.048,.050,.009),(top-.014,.043,.047,.010),
+                            (top-.008,.055,.058,.012),(top,.052,.055,.011)],brick)
+    soft_volume(mesh,cx,cz,[(top,.031,.034,.007),(top+.001,.030,.033,.007)],'#78695c')
+    door_w = .106 if barn else .079
+    arch(mesh,door_x,.017,front+.003,door_w,.153,.011,'#987653')
+    arch(mesh,door_x,.020,front+.005,door_w-.014,.142,.005,shutters)
     if barn:
-        # An open timber bay gives the outbuilding a different footprint.
-        for z in (-.12,.12):
-            m.block(-.291,0,z,.018,.16,.018,'#987754')
-        m.faces.append(([(-.315,.16,.16),(-.19,.22,.16),(-.19,.22,-.16),(-.315,.16,-.16)],roof))
-    m.save(name)
+        mesh.block(door_x,.021,front+.006,.004,.128,.003,'#785f49')
+    mesh.block(door_x+.021,.067,front+.008,.008,.008,.005,'#e8c47c')
+    for i in range(2):
+        bottom=.010*i
+        soft_volume(mesh,door_x,front+.025-.012*i,[(bottom,door_w+.052-.015*i,.064,.020),
+                    (bottom+.010,door_w+.050-.015*i,.062,.019)],'#c6b59a')
+    cottage_window(mesh,.088,front+.003,.058,.090,shutters)
+    # An amber window on each exposed side also reads from the orbit camera.
+    for side in (-1,1):
+        for z in (-.057,.047):
+            mesh.block(side*(width/2-.001),.085,z,.009,.064,.048,'#aa8c71')
+            mesh.block(side*(width/2+.004),.091,z,.004,.052,.039,'#f9d698')
+            mesh.block(side*(width/2+.007),.093,z,.003,.047,.004,'#bda07c')
+    if barn:
+        for z in (-.085,.085):
+            mesh.lathe(-.271,z,[(0,.012,0,0),(.137,.010,0,0)],8,2,['#a68c69'])
+        soft_volume(mesh,-.226,0,[(.130,.133,.235,.024),(.137,.146,.244,.028),
+                                   (.148,.141,.238,.027),(.160,.111,.218,.024)],roof)
+    mesh.save(name)
 
 def bankside():
     m=Mesh()
