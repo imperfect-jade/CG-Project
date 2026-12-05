@@ -1,23 +1,44 @@
-newmtl wall
-Ka 0.2 0.2 0.2
-Kd 0.88 0.79 0.63
-Ks 0.0 0.0 0.0
-Ns 1.0
+newmtl pigment_ad9b83
+Kd 0.67843 0.60784 0.51373
 
-newmtl roof
-Ka 0.2 0.2 0.2
-Kd 0.64 0.35 0.29
-Ks 0.0 0.0 0.0
-Ns 1.0
+newmtl pigment_eddbb8
+Kd 0.92941 0.85882 0.72157
 
-newmtl door
-Ka 0.2 0.2 0.2
-Kd 0.42 0.29 0.22
-Ks 0.0 0.0 0.0
-Ns 1.0
+newmtl pigment_e6ceaa
+Kd 0.90196 0.80784 0.66667
 
-newmtl window
-Ka 0.2 0.2 0.2
-Kd 0.58 0.76 0.76
-Ks 0.0 0.0 0.0
-Ns 1.0
+newmtl pigment_bd705a
+Kd 0.74118 0.43922 0.35294
+
+newmtl pigment_c88468
+Kd 0.78431 0.51765 0.40784
+
+newmtl pigment_c59d83
+Kd 0.77255 0.61569 0.51373
+
+newmtl pigment_9b7666
+Kd 0.60784 0.46275 0.40000
+
+newmtl pigment_af9477
+Kd 0.68627 0.58039 0.46667
+
+newmtl pigment_785e50
+Kd 0.47059 0.36863 0.31373
+
+newmtl pigment_71958a
+Kd 0.44314 0.58431 0.54118
+
+newmtl pigment_655f51
+Kd 0.39608 0.37255 0.31765
+
+newmtl pigment_99bcb3
+Kd 0.60000 0.73725 0.70196
+
+newmtl pigment_e8d6b3
+Kd 0.90980 0.83922 0.70196
+
+newmtl pigment_71908a
+Kd 0.44314 0.56471 0.54118
+
+newmtl pigment_b6aa94
+Kd 0.71373 0.66667 0.58039

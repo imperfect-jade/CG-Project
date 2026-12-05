@@ -1,17 +1,14 @@
-newmtl bark
-Ka 0.2 0.2 0.2
-Kd 0.39 0.3 0.22
-Ks 0.0 0.0 0.0
-Ns 1.0
+newmtl pigment_825e47
+Kd 0.50980 0.36863 0.27843
 
-newmtl pine_dark
-Ka 0.2 0.2 0.2
-Kd 0.25 0.43 0.32
-Ks 0.0 0.0 0.0
-Ns 1.0
+newmtl pigment_477966
+Kd 0.27843 0.47451 0.40000
 
-newmtl pine_light
-Ka 0.2 0.2 0.2
-Kd 0.34 0.53 0.37
-Ks 0.0 0.0 0.0
-Ns 1.0
+newmtl pigment_528672
+Kd 0.32157 0.52549 0.44706
+
+newmtl pigment_65967b
+Kd 0.39608 0.58824 0.48235
+
+newmtl pigment_77a382
+Kd 0.46667 0.63922 0.50980

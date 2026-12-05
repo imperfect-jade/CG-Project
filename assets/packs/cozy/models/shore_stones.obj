@@ -1,0 +1,227 @@
+mtllib shore_stones.mtl
+o shore_stones
+v 0.045475 0 0.010938
+v 0.062295 0.028 0.014984
+v 0.028665 0.028 0.061342
+v 0.020926 0 0.04478
+v -0.028756 0.028 0.057975
+v -0.020992 0 0.042322
+v -0.062182 0.028 0.013433
+v -0.045393 0 0.009806
+v -0.052495 0.028 -0.042873
+v -0.038321 0 -0.031297
+v 0.000864 0.028 -0.074186
+v 0.000631 0 -0.054156
+v 0.057388 0.028 -0.044682
+v 0.041893 0 -0.032618
+v 0.030295 0.07 0.001844
+v 0.017179 0.07 0.019923
+v -0.005215 0.07 0.01861
+v -0.018251 0.07 0.001239
+v -0.014473 0.07 -0.020721
+v 0.006337 0.07 -0.032933
+v 0.028381 0.07 -0.021426
+v 0.100021 0 0.0305
+v 0.110016 0.0168 0.032903
+v 0.090033 0.0168 0.060449
+v 0.085434 0 0.050608
+v 0.055913 0.0168 0.058449
+v 0.060527 0 0.049148
+v 0.036051 0.0168 0.031982
+v 0.046028 0 0.029827
+v 0.041807 0.0168 -0.001475
+v 0.050229 0 0.005403
+v 0.073514 0.0168 -0.020082
+v 0.073375 0 -0.00818
+v 0.1071 0.0168 -0.00255
+v 0.097893 0 0.004618
+v 0.093436 0.042 0.023472
+v 0.085643 0.042 0.034215
+v 0.072336 0.042 0.033435
+v 0.06459 0.042 0.023113
+v 0.066835 0.042 0.010065
+v 0.0792 0.042 0.002808
+v 0.092299 0.042 0.009645
+v -0.021569 0 0.052914
+v -0.014013 0.0136 0.054732
+v -0.029121 0.0136 0.075559
+v -0.032599 0 0.068118
+v -0.054919 0.0136 0.074047
+v -0.051431 0 0.067014
+v -0.069937 0.0136 0.054035
+v -0.062394 0 0.052405
+v -0.065585 0.0136 0.028738
+v -0.059217 0 0.033939
+v -0.041612 0.0136 0.01467
+v -0.041717 0 0.023669
+v -0.016217 0.0136 0.027925
+v -0.023178 0 0.033346
+v -0.025085 0.034 0.046625
+v -0.030977 0.034 0.054748
+v -0.041039 0.034 0.054158
+v -0.046895 0.034 0.046354
+v -0.045198 0.034 0.036488
+v -0.035849 0.034 0.031001
+v -0.025945 0.034 0.036171
+usemtl pigment_a4aaa0
+f 1 2 3
+f 1 3 4
+usemtl pigment_b8b9a6
+f 4 3 5
+f 4 5 6
+usemtl pigment_a4aaa0
+f 6 5 7
+f 6 7 8
+usemtl pigment_b8b9a6
+f 8 7 9
+f 8 9 10
+usemtl pigment_a4aaa0
+f 10 9 11
+f 10 11 12
+usemtl pigment_b8b9a6
+f 12 11 13
+f 12 13 14
+usemtl pigment_a4aaa0
+f 14 13 2
+f 14 2 1
+usemtl pigment_a4aaa0
+f 2 15 16
+f 2 16 3
+usemtl pigment_b8b9a6
+f 3 16 17
+f 3 17 5
+usemtl pigment_a4aaa0
+f 5 17 18
+f 5 18 7
+usemtl pigment_b8b9a6
+f 7 18 19
+f 7 19 9
+usemtl pigment_a4aaa0
+f 9 19 20
+f 9 20 11
+usemtl pigment_b8b9a6
+f 11 20 21
+f 11 21 13
+usemtl pigment_a4aaa0
+f 13 21 15
+f 13 15 2
+usemtl pigment_a4aaa0
+f 1 4 6
+f 1 6 8
+f 1 8 10
+f 1 10 12
+f 1 12 14
+usemtl pigment_a4aaa0
+f 21 20 19
+f 21 19 18
+f 21 18 17
+f 21 17 16
+f 21 16 15
+usemtl pigment_a4aaa0
+f 22 23 24
+f 22 24 25
+usemtl pigment_b8b9a6
+f 25 24 26
+f 25 26 27
+usemtl pigment_a4aaa0
+f 27 26 28
+f 27 28 29
+usemtl pigment_b8b9a6
+f 29 28 30
+f 29 30 31
+usemtl pigment_a4aaa0
+f 31 30 32
+f 31 32 33
+usemtl pigment_b8b9a6
+f 33 32 34
+f 33 34 35
+usemtl pigment_a4aaa0
+f 35 34 23
+f 35 23 22
+usemtl pigment_a4aaa0
+f 23 36 37
+f 23 37 24
+usemtl pigment_b8b9a6
+f 24 37 38
+f 24 38 26
+usemtl pigment_a4aaa0
+f 26 38 39
+f 26 39 28
+usemtl pigment_b8b9a6
+f 28 39 40
+f 28 40 30
+usemtl pigment_a4aaa0
+f 30 40 41
+f 30 41 32
+usemtl pigment_b8b9a6
+f 32 41 42
+f 32 42 34
+usemtl pigment_a4aaa0
+f 34 42 36
+f 34 36 23
+usemtl pigment_a4aaa0
+f 22 25 27
+f 22 27 29
+f 22 29 31
+f 22 31 33
+f 22 33 35
+usemtl pigment_a4aaa0
+f 42 41 40
+f 42 40 39
+f 42 39 38
+f 42 38 37
+f 42 37 36
+usemtl pigment_a4aaa0
+f 43 44 45
+f 43 45 46
+usemtl pigment_b8b9a6
+f 46 45 47
+f 46 47 48
+usemtl pigment_a4aaa0
+f 48 47 49
+f 48 49 50
+usemtl pigment_b8b9a6
+f 50 49 51
+f 50 51 52
+usemtl pigment_a4aaa0
+f 52 51 53
+f 52 53 54
+usemtl pigment_b8b9a6
+f 54 53 55
+f 54 55 56
+usemtl pigment_a4aaa0
+f 56 55 44
+f 56 44 43
+usemtl pigment_a4aaa0
+f 44 57 58
+f 44 58 45
+usemtl pigment_b8b9a6
+f 45 58 59
+f 45 59 47
+usemtl pigment_a4aaa0
+f 47 59 60
+f 47 60 49
+usemtl pigment_b8b9a6
+f 49 60 61
+f 49 61 51
+usemtl pigment_a4aaa0
+f 51 61 62
+f 51 62 53
+usemtl pigment_b8b9a6
+f 53 62 63
+f 53 63 55
+usemtl pigment_a4aaa0
+f 55 63 57
+f 55 57 44
+usemtl pigment_a4aaa0
+f 43 46 48
+f 43 48 50
+f 43 50 52
+f 43 52 54
+f 43 54 56
+usemtl pigment_a4aaa0
+f 63 62 61
+f 63 61 60
+f 63 60 59
+f 63 59 58
+f 63 58 57

@@ -1,7 +1,14 @@
-# 温馨乡村美术样例
+# 河湾乡村样例
 
-本包是首套乡村地景的第一轮可评审样例，参考《筑梦颂》默认乡村景观的整体氛围；所有纹理和模型均由 `scripts/generate_cozy_sample.py` 为本项目原创生成，不含第三方美术素材。运行时资源采用 format_version 1 清单，提供 G/F/W/V 四张 256×256 RGB PNG 可平铺纹理。
+四张 256×256 RGB PNG 使用相同的世界尺寸平铺。嫩绿草地与较深的林下地表共用黄绿底色，青绿色水面上散落短波光，聚落地表采用浅土色。七个 OBJ 配有同名 MTL，以 Y 为上轴，地块半径为 1。阔叶树和冷杉形成两种林冠轮廓，红瓦小屋与带棚屋的灰顶农舍沿路布置。石组、芦苇和草花用于岸线与林缘。
 
-`models/` 包含两种树和一栋小屋的 OBJ/MTL 样例，单位以当前地块半径约 1.0 为参照，模型底部为 y=0。树高约 0.45–0.49，小屋高约 0.43。模型面使用 OBJ 材质名与 MTL 漫反射颜色；尚未定义资源包中模型的语义清单字段或运行时装饰摆放接口，故目前它们仅供造型评审、OBJ 导入和后续接入，不会自动出现在普通模式。
+## 参考与来源
 
-地表 PNG 不包含道路、水道出口、岸线或任务标记；这些结构由地块边缘及邻接状态决定。当前渲染器仍直接读取 `test_placeholder` 纹理，若要在游戏内查看本包，应先接入资源包选择功能或在本地预览构建中临时选择 `cozy` 纹理路径。预览图保存在 Git 忽略的 `.local/cozy_sample_preview.png`。
+- [Quaternius · Stylized Nature MegaKit](https://quaternius.com/packs/stylizednaturemegakit.html)（CC0）。参考其树木、花草与岩石搭配的环境设计，本包用分叉树干、错落树冠、岸石与草花组成林缘。
+- [Quaternius · Medieval Village MegaKit](https://quaternius.com/packs/medievalvillagemegakit.html)（CC0）。参考其模块化屋顶、墙体和门窗的构造思路，本包用出檐、烟囱、木窗板和侧棚区分两种农舍。
+
+上述素材仅用于设计参考。本包网格、材质和纹理由项目脚本原创生成。
+
+## 生成与评审
+
+在仓库根目录运行 `py -3 scripts/generate_cozy_sample.py` 重建 PNG、OBJ 和 MTL，然后运行 `py -3 scripts/preview_cozy.py` 生成 `.local/cozy_riverbend.png`。两个脚本使用 NumPy 与 Pillow。预览读取磁盘上的资源，使用七个相邻六边形、固定河道与村路、正交相机和离线光照。游戏内地形接缝、装饰摆放和资源包切换仍需渲染器接入。
