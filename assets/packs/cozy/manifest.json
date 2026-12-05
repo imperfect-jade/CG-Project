@@ -1,7 +1,7 @@
 {
   "format_version": 1,
   "id": "cozy",
-  "name": "温馨乡村样例",
+  "name": "河湾 · 金枫午后",
   "terrain": {
     "G": {
       "texture": "textures/grass.png",
@@ -52,5 +52,25 @@
     "ground.wildflowers": "models/wildflowers.obj",
     "animal.duckling": "models/duckling.obj",
     "animal.fawn": "models/fawn.obj"
+  },
+  "ui": {
+    "terrain.G": "ui/terrain.G.png",
+    "terrain.F": "ui/terrain.F.png",
+    "terrain.W": "ui/terrain.W.png",
+    "terrain.V": "ui/terrain.V.png",
+    "quest.minimum": "ui/quest.minimum.png",
+    "quest.exact": "ui/quest.exact.png",
+    "quest.flag": "ui/quest.flag.png",
+    "state.match": "ui/state.match.png",
+    "state.boundary": "ui/state.boundary.png",
+    "state.open": "ui/state.open.png",
+    "reward.score": "ui/reward.score.png",
+    "reward.tiles": "ui/reward.tiles.png",
+    "state.failed": "ui/state.failed.png",
+    "score.contact": "ui/score.contact.png",
+    "score.growth": "ui/score.growth.png",
+    "score.critical": "ui/score.critical.png",
+    "reward.milestone": "ui/reward.milestone.png",
+    "reward.quest": "ui/reward.quest.png"
   }
 }

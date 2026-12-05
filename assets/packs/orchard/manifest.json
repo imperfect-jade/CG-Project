@@ -1,0 +1,76 @@
+{
+  "format_version": 1,
+  "id": "orchard",
+  "name": "花溪 · 春日果园",
+  "terrain": {
+    "G": {
+      "texture": "textures/grass.png",
+      "diffuse": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "specular": 0.06
+    },
+    "F": {
+      "texture": "textures/forest.png",
+      "diffuse": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "specular": 0.07
+    },
+    "W": {
+      "texture": "textures/water.png",
+      "diffuse": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "specular": 0.2
+    },
+    "V": {
+      "texture": "textures/village.png",
+      "diffuse": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "specular": 0.07
+    }
+  },
+  "models": {
+    "tree.broadleaf": "models/cherry.obj",
+    "tree.broadleaf_alt": "models/pear.obj",
+    "tree.conifer": "models/tree_pine.obj",
+    "building.cottage": "models/cottage.obj",
+    "building.farmhouse": "models/byre.obj",
+    "shore.stones": "models/shore_stones.obj",
+    "shore.reeds": "models/reeds.obj",
+    "ground.flowers": "models/meadow_flowers.obj",
+    "ground.wildflowers": "models/wildflowers.obj",
+    "animal.duckling": "models/duckling.obj",
+    "animal.fawn": "models/fawn.obj"
+  },
+  "ui": {
+    "terrain.G": "ui/terrain.G.png",
+    "terrain.F": "ui/terrain.F.png",
+    "terrain.W": "ui/terrain.W.png",
+    "terrain.V": "ui/terrain.V.png",
+    "quest.minimum": "ui/quest.minimum.png",
+    "quest.exact": "ui/quest.exact.png",
+    "quest.flag": "ui/quest.flag.png",
+    "state.match": "ui/state.match.png",
+    "state.boundary": "ui/state.boundary.png",
+    "state.open": "ui/state.open.png",
+    "reward.score": "ui/reward.score.png",
+    "reward.tiles": "ui/reward.tiles.png",
+    "state.failed": "ui/state.failed.png",
+    "score.contact": "ui/score.contact.png",
+    "score.growth": "ui/score.growth.png",
+    "score.critical": "ui/score.critical.png",
+    "reward.milestone": "ui/reward.milestone.png",
+    "reward.quest": "ui/reward.quest.png"
+  }
+}
