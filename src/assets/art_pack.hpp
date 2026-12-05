@@ -1,6 +1,7 @@
 #pragma once
 #include <array>
 #include <filesystem>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -12,8 +13,13 @@ struct SurfaceMaterial {
 
 struct ArtPack {
   std::string id, name, error;
+  std::filesystem::path directory;
+  std::map<std::string, std::filesystem::path> models;
   std::array<SurfaceMaterial, 4> terrain; // G F W V
 };
 
 ArtPack read_art_pack(const std::filesystem::path& directory);
 std::vector<ArtPack> discover_art_packs(const std::filesystem::path& directory);
+
+std::filesystem::path pack_file(const std::filesystem::path& root, const std::filesystem::path& base,
+                                const std::string& name, const char* extension);

@@ -1,4 +1,6 @@
 #include "assets/art_pack.hpp"
+#include "scene/decoration.hpp"
+#include <cmath>
 #include <algorithm>
 #include <cassert>
 #include <fstream>
@@ -9,7 +11,8 @@ int main(int argc, char** argv) {
   const fs::path packs = fs::u8path(argv[1]);
   const auto catalog = discover_art_packs(packs);
   for (const auto& pack : catalog) assert(pack.error.empty() && !pack.name.empty());
-  for (const auto* id : {"cozy", "orchard", "test_placeholder"}) {
+  assert(catalog.size()==2);
+  for (const auto* id : {"cozy", "orchard"}) {
     const auto pack = std::find_if(catalog.begin(), catalog.end(),
                                    [id](const auto& entry) { return entry.id == id; });
     assert(pack != catalog.end());
@@ -18,6 +21,33 @@ int main(int argc, char** argv) {
       assert(pack->terrain[2].specular == .2f);
     }
   }
+
+  const auto layout = packs.parent_path()/"layouts"/"countryside.json";
+  const auto autumn = build_decorations(layout,catalog[0],catalog[0]);
+  const auto spring = build_decorations(layout,catalog[1],catalog[0]);
+  const auto bare = read_art_pack(packs.parent_path().parent_path()/"tests"/"fixtures"/"test_placeholder");
+  assert(bare.error.empty() && bare.models.empty());
+  const auto fallback = build_decorations(layout,bare,catalog[0]);
+  assert(autumn.size()==12 && spring.size()==12);
+  for (const std::string pattern : {"GGGGGG","FFFFFF","WWWWWW","VVVVVV","GGGFFF","GGGWWW",
+                                    "GGGVVV","FFFWWW","FFFVVV","WWWVVV","GGFFVV","GGWWVV"}) {
+    std::array<char,6> key;
+    std::copy(pattern.begin(),pattern.end(),key.begin());
+    const auto& mesh = autumn.at(key);
+    assert(!mesh.empty() && mesh.size()%3==0 && !spring.at(key).empty());
+    assert(mesh.size()==fallback.at(key).size());
+    for (const auto& v : mesh) {
+      assert(std::isfinite(v.position[1]));
+      const auto& n = v.normal;
+      assert(std::fabs(n[0]*n[0]+n[1]*n[1]+n[2]*n[2]-1)<.001f);
+    }
+  }
+  auto broken = catalog[1];
+  broken.models["building.cottage"] = packs/"absent.obj";
+  bool rejected = false;
+  try { build_decorations(layout,broken,catalog[0]); }
+  catch (const std::exception&) { rejected = true; }
+  assert(rejected);
 
   const auto fixture = fs::current_path()/"pack-manifest-fixture";
   fs::create_directories(fixture/"tile");

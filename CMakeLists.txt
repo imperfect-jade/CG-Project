@@ -16,7 +16,7 @@ else()
   set(SDL_TARGET PkgConfig::SDL2)
 endif()
 
-add_library(hexhaven_core src/assets/art_pack.cpp src/scene/hex_mesh.cpp src/scene/terrain_mesh.cpp src/scene/camera.cpp src/game/rules.cpp src/game/session.cpp src/app/app_state.cpp src/app/normal_flow.cpp)
+add_library(hexhaven_core src/assets/art_pack.cpp src/io/obj_model.cpp src/scene/decoration.cpp src/scene/hex_mesh.cpp src/scene/terrain_mesh.cpp src/scene/camera.cpp src/game/rules.cpp src/game/session.cpp src/app/app_state.cpp src/app/normal_flow.cpp)
 target_include_directories(hexhaven_core PUBLIC src PRIVATE third_party)
 add_executable(hexhaven src/app/main.cpp src/render/renderer.cpp)
 target_include_directories(hexhaven PRIVATE src third_party)
@@ -45,6 +45,7 @@ if(NOT WIN32)
   target_link_libraries(hexhaven PRIVATE hexhaven_core ${SDL_TARGET})
 endif()
 add_custom_target(copy_assets ALL
+  COMMAND ${CMAKE_COMMAND} -E remove_directory "$<TARGET_FILE_DIR:hexhaven>/assets/packs"
   COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_SOURCE_DIR}/assets" "$<TARGET_FILE_DIR:hexhaven>/assets"
   DEPENDS hexhaven)
 

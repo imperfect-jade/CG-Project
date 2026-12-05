@@ -11,7 +11,7 @@
 
 ## 生成与评审
 
-在仓库根目录运行 `py -3 scripts/generate_cozy_sample.py` 重建 PNG、OBJ 和 MTL，然后运行 `py -3 scripts/preview_cozy.py` 生成 `.local/cozy_riverbend.png`。两个脚本使用 NumPy 与 Pillow。预览读取磁盘上的资源，使用七个相邻六边形、固定河道与村路、正交相机和偏暖的午后斜阳，按同一光向投下柔影。游戏内地形接缝、装饰摆放和资源包切换仍需渲染器接入。
+在仓库根目录运行 `py -3 scripts/generate_cozy_sample.py` 重建 PNG、OBJ 和 MTL，然后运行 `py -3 scripts/preview_cozy.py` 生成 `.local/cozy_riverbend.png`。两个脚本使用 NumPy 与 Pillow。预览读取磁盘上的资源，使用七个相邻六边形、固定河道与村路、正交相机和偏暖的午后斜阳，按同一光向投下柔影。游戏内按共享的乡村布景表摆放装饰，通过主菜单 MATERIALS 切换主题。
 
 ## 四种基本地块样板
 

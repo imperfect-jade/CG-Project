@@ -13,6 +13,12 @@ if ($LASTEXITCODE -ne 0) { throw 'ARM binary inspection failed' }
 $app = Join-Path $project 'device\Apps\Hexhaven'
 Copy-Item -LiteralPath (Join-Path $project 'build\device\hexhaven') -Destination (Join-Path $app 'hexhaven') -Force
 $assetTarget = Join-Path $app 'assets'
+$packs = Join-Path $assetTarget 'packs'
+if (Test-Path -LiteralPath $packs) {
+  $expected = [IO.Path]::GetFullPath((Join-Path $project 'device/Apps/Hexhaven/assets/packs'))
+  if ((Resolve-Path -LiteralPath $packs).Path -ne $expected) { throw 'Unexpected package path' }
+  Remove-Item -LiteralPath $packs -Recurse -Force
+}
 New-Item -ItemType Directory -Force $assetTarget | Out-Null
 Copy-Item -Path (Join-Path $project 'assets\*') -Destination $assetTarget -Recurse -Force
 Compress-Archive -Path (Join-Path $project 'device\Apps') -DestinationPath (Join-Path $project 'build\hexhaven-stock.zip') -Force

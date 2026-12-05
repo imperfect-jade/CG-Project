@@ -1,6 +1,7 @@
 #include "renderer.hpp"
 #include "bitmap_font.hpp"
 #include "pack_glyphs.hpp"
+#include "scene/decoration.hpp"
 #include <cctype>
 #include <string_view>
 #include "game/rules.hpp"
@@ -221,6 +222,7 @@ bool Renderer::init(const Mesh& mesh, const std::string& asset_dir, std::string&
   LOAD(uniform1, glUniform1f)
   LOAD(enable_attrib, glEnableVertexAttribArray)
   LOAD(attrib_pointer, glVertexAttribPointer)
+  LOAD(draw_arrays, glDrawArrays)
   LOAD(draw_elements, glDrawElements)
   LOAD(clear_color, glClearColor)
   LOAD(clear, glClear)
@@ -336,11 +338,12 @@ bool Renderer::init(const Mesh& mesh, const std::string& asset_dir, std::string&
   gl_.uniform1i(gl_.get_uniform(terrain_program_, "u_texture"), 0);
   const auto assets = std::filesystem::u8path(asset_dir);
   packs_ = discover_art_packs(assets/"packs");
+  layout_ = assets/"layouts"/"countryside.json";
   preference_ = assets.parent_path()/"selected_pack.txt";
   std::string preferred = "cozy";
   std::ifstream settings(preference_);
   if (settings) std::getline(settings,preferred);
-  for (const auto& id : {preferred,std::string("cozy"),std::string("test_placeholder")}) {
+  for (const auto& id : {preferred,std::string("cozy"),std::string("orchard")}) {
     for (int i=0; i<static_cast<int>(packs_.size()); ++i) {
       if (packs_[i].id != id || !activate_pack(i,error)) continue;
       if (id != preferred) pack_message_ = "SAVED PACK UNAVAILABLE";
@@ -379,6 +382,28 @@ bool Renderer::activate_pack(int index, std::string& error) {
       return false;
     }
   }
+  PropBuffers props;
+  try {
+    const auto defaults = std::find_if(packs_.begin(),packs_.end(),
+        [](const ArtPack& entry){ return entry.id=="cozy"; });
+    auto meshes = build_decorations(layout_,pack,defaults==packs_.end() ? pack : *defaults);
+    for (const auto& entry : meshes) {
+      auto& gpu = props[entry.first];
+      const auto& vertices = entry.second;
+      gl_.gen_buffers(1,&gpu.vertex);
+      gl_.bind_buffer(GL_ARRAY_BUFFER,gpu.vertex);
+      gl_.buffer_data(GL_ARRAY_BUFFER,vertices.size()*sizeof(TerrainVertex),vertices.data(),GL_STATIC_DRAW);
+      if (gl_.get_error()!=GL_NO_ERROR) throw std::runtime_error("Decoration upload failed");
+      gpu.count = static_cast<GLsizei>(vertices.size());
+    }
+  } catch (const std::exception& ex) {
+    release_decorations(props);
+    gl_.delete_textures(4,staged.data());
+    error = ex.what();
+    return false;
+  }
+  props.swap(decorations_);
+  release_decorations(props);
   textures_.swap(staged);
   gl_.delete_textures(4,staged.data());
   active_pack_ = index;
@@ -533,7 +558,13 @@ void Renderer::draw(const AppState& state, const NormalFlow& flow, const Camera&
       reinterpret_cast<const void*>(static_cast<std::size_t>(label_start_[footer]) * sizeof(unsigned short)));
 }
 
+void Renderer::release_decorations(PropBuffers& buffers) {
+  for (auto& entry : buffers) gl_.delete_buffers(1,&entry.second.vertex);
+  buffers.clear();
+}
+
 void Renderer::shutdown() {
+  release_decorations(decorations_);
   for (GpuMesh* gpu : {&board_gpu_, &current_gpu_, &next_gpu_, &marker_gpu_,
                        &hud_gpu_, &award_gpu_}) {
     if (gpu->index) gl_.delete_buffers(1, &gpu->index);
@@ -567,9 +598,8 @@ void Renderer::upload(GpuMesh& gpu, const TerrainMesh& mesh) {
                   indices.data(), GL_DYNAMIC_DRAW);
 }
 
-void Renderer::draw_mesh(const GpuMesh& mesh, bool textured) {
-  gl_.bind_buffer(GL_ARRAY_BUFFER, mesh.vertex);
-  gl_.bind_buffer(GL_ELEMENT_ARRAY_BUFFER, mesh.index);
+void Renderer::bind_vertices(GLuint buffer) {
+  gl_.bind_buffer(GL_ARRAY_BUFFER,buffer);
   for (int attrib = 0; attrib < 4; ++attrib) gl_.enable_attrib(attrib);
   gl_.attrib_pointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(TerrainVertex),
                      reinterpret_cast<void*>(offsetof(TerrainVertex, position)));
@@ -579,6 +609,20 @@ void Renderer::draw_mesh(const GpuMesh& mesh, bool textured) {
                      reinterpret_cast<void*>(offsetof(TerrainVertex, normal)));
   gl_.attrib_pointer(3, 3, GL_FLOAT, GL_FALSE, sizeof(TerrainVertex),
                      reinterpret_cast<void*>(offsetof(TerrainVertex, color)));
+}
+
+void Renderer::draw_decorations(const Tile& tile) {
+  const auto& props = decorations_.at(tile.edges);
+  bind_vertices(props.vertex);
+  gl_.uniform1(terrain_textured_,0);
+  gl_.uniform3(diffuse_,1,1,1);
+  gl_.uniform1(specular_,0);
+  gl_.draw_arrays(GL_TRIANGLES,0,props.count);
+}
+
+void Renderer::draw_mesh(const GpuMesh& mesh, bool textured) {
+  bind_vertices(mesh.vertex);
+  gl_.bind_buffer(GL_ELEMENT_ARRAY_BUFFER, mesh.index);
   for (int group = 0; group < 5; ++group) {
     if (!mesh.count[group]) continue;
     const bool use_texture = textured && group < 4;
@@ -647,6 +691,13 @@ void Renderer::draw_normal(const NormalFlow& flow, const Camera& camera, int wid
   const int margin = std::max(6, height / 40);
   if (game) {
     draw_mesh(board_gpu_, true);
+    for (const auto& placed : game->board()) {
+      gl_.uniform3(terrain_offset_,1.7320508f*(placed.coord.q+.5f*placed.coord.r),0,1.5f*placed.coord.r);
+      gl_.uniform1(terrain_rotation_,placed.tile.rotation*1.04719755f);
+      draw_decorations(placed.tile);
+    }
+    gl_.uniform3(terrain_offset_,0,0,0);
+    gl_.uniform1(terrain_rotation_,0);
     TerrainMesh markers;
     if (game->highlight_tasks()) {
       for (std::size_t i=0;i<game->board().size();++i) {
@@ -666,10 +717,11 @@ void Renderer::draw_normal(const NormalFlow& flow, const Camera& camera, int wid
       const HexCoord cursor = game->cursor();
       gl_.uniform3(terrain_offset_, 1.7320508f * (cursor.q + cursor.r * 0.5f),
                    0.38f, 1.5f * cursor.r);
-      gl_.uniform1(terrain_rotation_, -game->current()->rotation * 1.04719755f);
+      gl_.uniform1(terrain_rotation_, game->current()->rotation * 1.04719755f);
       if (game->can_place()) gl_.uniform3(terrain_tint_, 1.0f, 1.0f, 1.0f);
       else gl_.uniform3(terrain_tint_, 1.4f, 0.35f, 0.35f);
       draw_mesh(current_gpu_, true);
+      draw_decorations(*game->current());
       if (game->current()->quest && game->highlight_tasks())
         append_task_outline(markers, 1.7320508f * (cursor.q + cursor.r * 0.5f),
                             0.71f, 1.5f * cursor.r);
@@ -712,6 +764,7 @@ void Renderer::draw_normal(const NormalFlow& flow, const Camera& camera, int wid
       gl_.uniform3(terrain_offset_, 0, 0, 0);
       gl_.uniform3(terrain_tint_, 1, 1, 1);
       draw_mesh(next_gpu_, true);
+      draw_decorations(*game->next());
       gl_.viewport(0, 0, width, height);
     }
   }

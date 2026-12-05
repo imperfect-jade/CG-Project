@@ -25,8 +25,20 @@ std::string string_value(const picojson::value& obj, const std::string& key) {
 }
 }
 
+fs::path pack_file(const fs::path& root, const fs::path& base, const std::string& name,
+                   const char* extension) {
+  const fs::path path = fs::u8path(name);
+  const auto resolved = fs::weakly_canonical(base/path);
+  const auto relative = resolved.lexically_relative(fs::canonical(root));
+  if (path.has_root_path() || path.extension() != extension || relative.empty() ||
+      *relative.begin() == ".." || !fs::is_regular_file(resolved))
+    throw std::runtime_error("Invalid asset path: " + name);
+  return resolved;
+}
+
 ArtPack read_art_pack(const fs::path& directory) {
   ArtPack pack;
+  pack.directory = directory;
   pack.id = directory.filename().u8string();
   try {
     std::ifstream input(directory/"manifest.json", std::ios::binary);
@@ -45,17 +57,18 @@ ArtPack read_art_pack(const fs::path& directory) {
     for (int i=0; i<4; ++i) {
       const auto& surface = field(terrain,std::string(1,"GFWV"[i]));
       auto& material = pack.terrain[i];
-      const fs::path path = fs::u8path(string_value(surface,"texture"));
-      const auto relative = fs::weakly_canonical(directory/path).lexically_relative(fs::canonical(directory));
-      if (path.has_root_path() || path.extension() != ".png" || relative.empty() ||
-          *relative.begin() == ".." || !fs::is_regular_file(directory/path))
-        throw std::runtime_error("Invalid texture path");
-      material.texture = directory/relative;
+      material.texture = pack_file(directory,directory,string_value(surface,"texture"),".png");
       const auto& diffuse = field(surface,"diffuse");
       if (!diffuse.is<picojson::array>() || diffuse.get<picojson::array>().size()!=3)
         throw std::runtime_error("Invalid diffuse");
       for (int c=0; c<3; ++c) material.diffuse[c] = coefficient(diffuse.get(c));
       material.specular = coefficient(field(surface,"specular"));
+    }
+    if (root.contains("models")) {
+      const auto& models = root.get("models");
+      if (!models.is<picojson::object>()) throw std::runtime_error("Invalid models");
+      for (const auto& entry : models.get<picojson::object>())
+        pack.models.emplace(entry.first, pack_file(directory, directory, string_value(models,entry.first), ".obj"));
     }
   } catch (const std::exception& err) { pack.error = err.what(); }
   return pack;

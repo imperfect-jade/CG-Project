@@ -51,6 +51,7 @@ class Renderer {
     decltype(&glUniform1f) uniform1{};
     decltype(&glEnableVertexAttribArray) enable_attrib{};
     decltype(&glVertexAttribPointer) attrib_pointer{};
+    decltype(&glDrawArrays) draw_arrays{};
     decltype(&glDrawElements) draw_elements{};
     decltype(&glClearColor) clear_color{};
     decltype(&glClear) clear{};
@@ -76,6 +77,13 @@ class Renderer {
     std::array<GLsizei, 5> start{};
     std::array<GLsizei, 5> count{};
   };
+  struct PropBuffer { GLuint vertex = 0; GLsizei count = 0; };
+  using PropBuffers = std::map<std::array<char,6>,PropBuffer>;
+  PropBuffers decorations_;
+  std::filesystem::path layout_;
+  void release_decorations(PropBuffers& buffers);
+  void bind_vertices(GLuint buffer);
+  void draw_decorations(const Tile& tile);
   void upload(GpuMesh& gpu, const TerrainMesh& mesh);
   void draw_mesh(const GpuMesh& mesh, bool textured);
   void draw_normal(const NormalFlow& flow, const Camera& camera, int width, int height,

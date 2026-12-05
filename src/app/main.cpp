@@ -159,8 +159,8 @@ int main(int argc, char** argv) {
           case SDLK_DOWN: direction_key(0, -1); break;
           case SDLK_LEFT: direction_key(-1, 0); break;
           case SDLK_RIGHT: direction_key(1, 0); break;
-          case SDLK_q: if (state.screen == Screen::Normal && flow.page() == NormalPage::Playing) flow.game()->rotate(-1); break;
-          case SDLK_e: if (state.screen == Screen::Normal && flow.page() == NormalPage::Playing) flow.game()->rotate(1); break;
+          case SDLK_q: if (state.screen == Screen::Normal && flow.page() == NormalPage::Playing) flow.game()->rotate(1); break;
+          case SDLK_e: if (state.screen == Screen::Normal && flow.page() == NormalPage::Playing) flow.game()->rotate(-1); break;
           case SDLK_y: if (state.screen == Screen::Normal && flow.page() == NormalPage::Playing) flow.game()->toggle_task_highlight(); break;
           case SDLK_RETURN: case SDLK_SPACE: confirm(); break;
           case SDLK_ESCAPE: back(); break;
@@ -184,10 +184,10 @@ int main(int argc, char** argv) {
             case SDL_CONTROLLER_BUTTON_DPAD_LEFT: direction_key(-1, 0); break;
             case SDL_CONTROLLER_BUTTON_DPAD_RIGHT: direction_key(1, 0); break;
             case SDL_CONTROLLER_BUTTON_LEFTSHOULDER:
-              if (state.screen == Screen::Normal && flow.page() == NormalPage::Playing) flow.game()->rotate(-1);
+              if (state.screen == Screen::Normal && flow.page() == NormalPage::Playing) flow.game()->rotate(1);
               break;
             case SDL_CONTROLLER_BUTTON_RIGHTSHOULDER:
-              if (state.screen == Screen::Normal && flow.page() == NormalPage::Playing) flow.game()->rotate(1);
+              if (state.screen == Screen::Normal && flow.page() == NormalPage::Playing) flow.game()->rotate(-1);
               break;
             default: break;
           }

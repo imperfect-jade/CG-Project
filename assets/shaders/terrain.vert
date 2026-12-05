@@ -23,6 +23,6 @@ void main() {
   v_color = a_color * u_tint * light;
   vec3 halfVector = normalize(normalize(vec3(0.4,0.9,0.3)) + normalize(u_eye - (p+u_offset)));
   v_highlight = u_specular * pow(max(dot(normalize(n),halfVector),0.0),16.0);
-  v_uv = vec2(c*a_uv.x-s*a_uv.y, s*a_uv.x+c*a_uv.y) + u_offset.xz;
+  v_uv = vec2(c*a_uv.x+s*a_uv.y, -s*a_uv.x+c*a_uv.y) + u_offset.xz;
   gl_Position = u_mvp * vec4(p + u_offset, 1.0);
 }
