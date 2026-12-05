@@ -39,5 +39,18 @@
       ],
       "specular": 0.07
     }
+  },
+  "models": {
+    "tree.broadleaf": "models/tree_round.obj",
+    "tree.broadleaf_alt": "models/maple_gold.obj",
+    "tree.conifer": "models/tree_pine.obj",
+    "building.cottage": "models/cottage.obj",
+    "building.farmhouse": "models/byre.obj",
+    "shore.stones": "models/shore_stones.obj",
+    "shore.reeds": "models/reeds.obj",
+    "ground.flowers": "models/meadow_flowers.obj",
+    "ground.wildflowers": "models/wildflowers.obj",
+    "animal.duckling": "models/duckling.obj",
+    "animal.fawn": "models/fawn.obj"
   }
 }
