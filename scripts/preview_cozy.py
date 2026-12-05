@@ -52,7 +52,7 @@ def main():
         ImageDraw.Draw(mask).polygon([project(xx,0,zz) for xx,zz in ring],fill=255)
     shadow=Image.new('L',(W,H))
     shadow.paste(mask,(11,43))
-    bg=Image.new('RGB',(W,H),'#f1e9d5')
+    bg=Image.new('RGB',(W,H),'#faf0d9')
     bg.paste('#928975',(0,0,W,H),shadow.filter(ImageFilter.GaussianBlur(23)).point(lambda c:c*.45))
     bg.paste(terrain,(0,0),side_mask)
     tx=(wx*145).astype(int)%256
@@ -66,11 +66,11 @@ def main():
     lane=np.abs(wx-(1.28+.20*np.sin(2*wz)))
     rgb=blend(rgb,surf['village'],(.15-lane)*28)
     rgb=blend(rgb,surf['village'],(.385-distance)*32)
-    water=blend(surf['water'],np.array([160,200,175]),(distance-.17)*3.8)
+    water=blend(surf['water'],np.array([188,211,178]),(distance-.17)*3.8)
     rgb=blend(rgb,water,(.32-distance)*95)
     bg.paste(Image.fromarray(np.uint8(rgb)),(0,0),mask)
     rng=random.Random(49)
-    models={n:load(n) for n in ('cottage','byre','tree_round','tree_pine','shore_stones','reeds','meadow_flowers')}
+    models={n:load(n) for n in ('cottage','byre','tree_round','maple_gold','tree_pine','shore_stones','reeds','meadow_flowers')}
     props=[('cottage',.96,-1.42,1.6,-.24),('byre',1.82,-.28,1.14,.32),
            ('cottage',.95,.43,1.5,.31),('byre',.97,1.64,1.28,-.4)]
     def inside(a,b):
@@ -81,7 +81,7 @@ def main():
         if a>-.48 and not (a>1.75 and b<0): continue
         if abs(a-river(b))<.53 or not all(inside(a+dx,b+dz) for dx,dz in [(.22,0),(-.22,0),(0,.22),(0,-.22)]): continue
         if any(math.hypot(a-c,b-d)<.38 for _,c,d,_,_ in props): continue
-        props.append((rng.choice(['tree_round','tree_round','tree_pine']),a,b,rng.uniform(.87,1.57),rng.uniform(-3,3)))
+        props.append((rng.choice(['tree_round','maple_gold','tree_pine' if b<0 else 'maple_gold']),a,b,rng.uniform(.87,1.57),rng.uniform(-3,3)))
     for b in [-1.79,-.96,-.63,.26,.44,1.31,1.49,1.81]:
         for _ in range(3):
             z=b+rng.uniform(-.09,.09)
@@ -96,6 +96,10 @@ def main():
     shadows=Image.new('L',(W,H))
     sd=ImageDraw.Draw(shadows)
     all_faces=[]
+    sun = np.array([-.67,.74,-.27])
+    sun /= np.linalg.norm(sun)
+    ambient = np.array([.83,.82,.82])
+    direct = np.array([.29,.235,.15])
     for name,a,b,k,theta in props:
         cs,sn=math.cos(theta),math.sin(theta)
         for p,color in models[name]:
@@ -105,10 +109,10 @@ def main():
             world=np.stack((xx,yy,zz),axis=1)
             normal=np.cross(world[1]-world[0],world[2]-world[0])
             normal/=max(1e-12,np.linalg.norm(normal))
-            brightness=.82+.24*max(0,normal@[-.48,.79,-.36])+.04*normal[1]
+            brightness=ambient+direct*max(0,normal@sun)+.04*normal[1]
             all_faces.append((world,(color*brightness).clip(0,255)))
-            sd.polygon(list(zip(*project(xx+.45*yy,0,zz+.24*yy))), fill=85)
-    shade=np.array(shadows.filter(ImageFilter.GaussianBlur(2.7)))/255
+            sd.polygon(list(zip(*project(xx-yy*sun[0]/sun[1],0,zz-yy*sun[2]/sun[1]))), fill=92)
+    shade=np.array(shadows.filter(ImageFilter.GaussianBlur(3.6)))/255
     pixels=np.array(bg)
     pixels=(pixels*(1-shade[...,None]*[.61,.48,.45])).astype('uint8')
     # Depth buffer preserves overlapping foliage, windows and roof slopes.

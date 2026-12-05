@@ -12,8 +12,8 @@ def textures():
     # Smooth periodic colour fields; brush clusters wrap on the texture torus.
     y, x = np.mgrid[:SIZE,:SIZE] * (2 * math.pi / SIZE)
     for index, (name, base, stroke) in enumerate([
-        ('grass','#abc47e','#cfce88'), ('forest','#76976c','#9ba773'),
-        ('water','#65aca9','#abcfba'), ('village','#cbb286','#d8c49b')]):
+        ('grass','#c3c580','#e0ca83'), ('forest','#9e995d','#d99855'),
+        ('water','#75b4aa','#d1dbc1'), ('village','#d6b580','#ecd29d')]):
         rng = random.Random(140 + index)
         variation = np.zeros_like(x)
         for amplitude in (5, 3, 2, 1.5):
@@ -31,6 +31,16 @@ def textures():
                     for oy in (-SIZE,0,SIZE):
                         xx, yy = px+ox, py+oy
                         draw.line([(xx,yy),(xx+length//2, yy-1),(xx+length,yy-1)],fill=ink)
+        if name == 'forest':
+            # Small ochre leaves fade into the soil at board scale.
+            for _ in range(22):
+                cx, cy = rng.randrange(SIZE), rng.randrange(SIZE)
+                ink = rng.choice(('#c09d61', '#c8a157', '#b5935b'))
+                for ox in (-SIZE, 0, SIZE):
+                    for oy in (-SIZE, 0, SIZE):
+                        px, py = cx+ox, cy+oy
+                        draw.polygon([(px-3,py-1),(px-1,py),(px,py-2),
+                                      (px+1,py),(px+3,py),(px,py+2)], fill=ink)
         img.save(PACK/'textures'/f'{name}.png')
 
 class Mesh:
@@ -72,20 +82,51 @@ class Mesh:
         model.with_suffix('.obj').write_text('\n'.join(['mtllib '+name+'.mtl','o '+name]+vertices+faces)+'\n')
         model.with_suffix('.mtl').write_text('\n'.join('newmtl '+k+'\nKd '+' '.join(f'{v/255:.5f}' for v in rgb)+'\n' for k,rgb in materials.items()))
 
-def oak():
-    m=Mesh()
-    bark=['#805e47','#946e4d']
-    m.lathe(0,0,[(0,.04,0,0),(.09,.031,.008,0),(.33,.021,-.02,.01)],7,8,bark)
-    for i,(x,z,h,r) in enumerate([(-.10,.01,.35,.125),(.09,.055,.37,.13),(.045,-.09,.41,.12),(-.027,-.003,.472,.145)]):
-        m.lathe(0,0,[(.14,.024,0,0),(h-.04,.013,x,z)],6,i,bark)
-        palette=[['#96ad62','#8da65b'],['#a5b96b','#b4bc70'],['#8fa867','#a4b56a'],['#b7c875','#bac779']][i]
-        m.lathe(x,z,[(h-r*.68,r*.45,0,0),(h-r*.24,r,0,0),(h+r*.30,r*.88,.01,0),(h+r*.77,r*.37,.013,.01)],8,i,palette)
-    m.save('tree_round')
+def maple(name, colors, seed):
+    """Spreading branches carry overlapping tiers with a few visible lobed leaves."""
+    mesh = Mesh()
+    rng = random.Random(seed)
+    bark = ['#886347', '#946e4f']
+    mesh.lathe(0, 0, [(0,.037,0,0), (.105,.025,.008,0), (.32,.013,-.018,0)],
+               7, seed, bark)
+    # Branches fan out at different heights, with a smaller crown above the fork.
+    for tier, count in enumerate((4, 3, 1)):
+        for i in range(count):
+            angle = i*math.tau/count + tier*.86 + rng.uniform(-.15,.15)
+            reach = (.114,.074,.015)[tier] * rng.uniform(.84,1.12)
+            x, z = reach*math.cos(angle), reach*math.sin(angle)
+            y = (.29,.375,.444)[tier] + rng.uniform(-.012,.018)
+            r = (.108,.10,.091)[tier] * rng.uniform(.91,1.13)
+            mesh.lathe(0,0,[(.12+.04*tier,.019,0,0),(y-.07,.013,x*.46,z*.46),
+                            (y+.01,.007,x,z)],6,i,bark)
+            # An offset shoulder gives each spray a gently tilted, spreading outline.
+            crown = [(y-.056,r*.40,0,0),(y-.025,r*.91,x*.08,z*.08),
+                     (y+.009,r,x*.12,z*.12),(y+.040,r*.81,x*.04,z*.04),
+                     (y+.062,r*.33,-x*.04,-z*.04)]
+            tone = min(tier+1,3)
+            mesh.lathe(x,z,crown,8,seed+i+tier,[colors[tone],colors[tier],colors[tone]],.20)
+            for j in range(4):
+                a = angle+j*math.pi/2+rng.uniform(-.25,.25)
+                emit_maple_leaf(mesh,x+math.cos(a)*r*.94,y+.014,z+math.sin(a)*r*.94,
+                                a,rng.uniform(.019,.030),colors[tone])
+    mesh.save(name)
+
+
+def emit_maple_leaf(mesh, x, y, z, angle, length, color):
+    # A folded, five-lobed spray on the crown edge. Each wedge has its own normal.
+    shape = [(0,-.31),(-.58,-.18),(-.95,.17),(-.51,.20),(-.68,.71),
+             (-.23,.46),(0,1),(.23,.46),(.68,.71),(.51,.20),(.95,.17),(.58,-.18)]
+    ca,sa = math.cos(angle),math.sin(angle)
+    points = [(x+length*(v*ca-u*sa),y-length*(.26*v+.27*abs(u)),
+               z+length*(v*sa+u*ca)) for u,v in shape]
+    center = (x,y+.002,z)
+    for i,p in enumerate(points):
+        mesh.faces.append(([center,points[(i+1)%len(points)],p],color))
 
 def fir():
     m=Mesh()
     m.lathe(0,0,[(0,.03,0,0),(.52,.014,.012,0)],7,2,['#825e47'])
-    for j,(y,r,c) in enumerate([(.12,.157,'#477966'),(.215,.15,'#528672'),(.31,.128,'#65967b'),(.40,.094,'#77a382')]):
+    for j,(y,r,c) in enumerate([(.12,.157,'#687e59'),(.215,.15,'#798958'),(.31,.128,'#869863'),(.40,.094,'#a2ad77')]):
         m.lathe(.006*j,0,[(y,r*.40,0,0),(y+.012,r,0,0),(y+.07,r*.72,0,0),(y+.19,.008,.006,0)],9,j,[c],.19)
     m.save('tree_pine')
 
@@ -150,7 +191,7 @@ def house(name, roof, shutters, barn=False):
                           (.034,width+.005,depth+.005,.040)],'#b4a18b')
     soft_volume(mesh,0,0,[(.029,width-.002,depth-.002,.038),
                           (.048,width,depth,.042),
-                          (eave,width-.008,depth-.008,.037)],'#efd7ad')
+                          (eave,width-.008,depth-.008,.037)],'#f3d9aa')
     # The rolled edge curves outwards then tapers over several sections to a short ridge.
     roof_w, roof_d = width+.063, depth+.070
     rise = .135 if barn else .181
@@ -173,10 +214,10 @@ def house(name, roof, shutters, barn=False):
             return (door_x+r*math.cos(angle),eave+.029+height*math.sin(angle),z)
         mesh.faces.append(([hood(a,dormer_z+.009,.059,.069),hood(b,dormer_z+.009,.059,.069),
                             hood(b,front-.063,.056,.066),hood(a,front-.063,.056,.066)],
-                           '#c78e72' if not barn else '#90a3a1'))
+                           '#c78e72' if not barn else '#afa998'))
         mesh.faces.append(([hood(a,dormer_z+.009,.059,.069),hood(b,dormer_z+.009,.059,.069),
                             hood(b,dormer_z+.009,.052,.061),hood(a,dormer_z+.009,.052,.061)],
-                           '#aa735d' if not barn else '#6e8383'))
+                           '#aa735d' if not barn else '#867f73'))
     brick='#c19479'
     cx,cz = (.083,-.063) if barn else (-.073,-.045)
     top=eave+rise+.045
@@ -232,8 +273,9 @@ def bankside():
 
 if __name__=='__main__':
     textures()
-    oak()
+    maple('tree_round', ['#bd5949','#d66c48','#e8824d','#f3a061'], 28)
+    maple('maple_gold', ['#c78340','#e3a347','#f0bc5b','#f6d37c'], 41)
     fir()
     bankside()
-    house('cottage','#bd705a','#71958a')
-    house('byre','#758d91','#ac8062',True)
+    house('cottage','#c97b5c','#71958a')
+    house('byre','#989383','#ac8062',True)

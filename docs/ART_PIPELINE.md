@@ -31,7 +31,7 @@
 
 在正式资源制作前，`assets/packs/test_placeholder/` 提供一套可替换的测试占位包：四张可平铺的 G/F/W/V 地表纹理和 format_version 1 清单。它用于验证材质加载、包切换及逐边接缝，不替代计划中的 `cozy` 默认包和第二套正式美术包。生成源文件为 `scripts/generate_placeholder_art.py`；包内 README 记录用途与来源。
 
-`assets/packs/cozy/` 现提供河湾乡村样例：四张可平铺地表纹理、两种树、两种农舍及三类岸边与草地装饰的 OBJ/MTL。样例用于评审配色、图案密度和装饰比例；模型语义字段与自动摆放规则仍需 A/C 接口确定，实机表现需另行验证。生成源文件为 `scripts/generate_cozy_sample.py`，包内 README 记录来源和当前接入范围。
+`assets/packs/cozy/` 现提供河湾乡村样例：以初秋斜阳下的橘红枫林、蜜金树冠和暖灰屋顶构成温馨的暖色乡村。包含四张可平铺地表纹理、两种枫树和冷杉、两种农舍及三类岸边与草地装饰的 OBJ/MTL。样例用于评审配色、图案密度和装饰比例；模型语义字段与自动摆放规则仍需 A/C 接口确定，实机表现需另行验证。生成源文件为 `scripts/generate_cozy_sample.py`，包内 README 记录来源和当前接入范围。
 
 每个包的根目录包含 manifest.json，以及其引用的 textures/、可选 models/ 和可选 ui/。清单格式首版固定为 format_version 1，包含稳定的 id、显示名称，以及 G/F/W/V 四个必需地形项；每项映射一张表面 PNG 和材质颜色/高光参数。装饰模型与 UI 图标是可选项，缺项使用内置资源。所有清单路径均相对包根目录；包内不接受自定义程序代码或着色器。清单示例：
 
