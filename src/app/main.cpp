@@ -116,7 +116,7 @@ int main(int argc, char** argv) {
       flow.confirm_new();
       camera = {};
     } else if (flow.page() == NormalPage::Playing) {
-      if (flow.place()) award_time = 2.5f;
+      if (flow.place()) award_time = 1.0f;
     }
     else if (flow.page() == NormalPage::Paused) {
       if (flow.pause_confirm()) state.apply(Action::Back);
@@ -244,7 +244,7 @@ int main(int argc, char** argv) {
       ++frames;
       if (frames == 1) confirm();
       if (frames == 2) flow.entry_confirm(12345678);
-      if (frames >= 3 && frames <= 6 && flow.place()) award_time = 2.5f;
+      if (frames >= 3 && frames <= 6 && flow.place()) award_time = 1.0f;
       if (frames == 8) back();
       if (frames == 9) { flow.pause_move(1); if (flow.pause_confirm()) state.apply(Action::Back); }
       if (frames >= 10) state.screen = Screen::Quit;

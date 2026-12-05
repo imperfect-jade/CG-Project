@@ -146,9 +146,59 @@ void append_task_outline(TerrainMesh& mesh, float x, float y, float z) {
   }
 }
 
-std::string quest_name(const Quest& quest) {
-  return std::string(1, quest.terrain) +
-      (quest.kind == QuestKind::Exact ? " = " : " >= ") + std::to_string(quest.target);
+using Color = std::array<float, 3>;
+constexpr Color parchment{1.0f, 0.95f, 0.83f};
+constexpr Color ink{0.12f, 0.26f, 0.24f};
+constexpr Color pine{0.10f, 0.21f, 0.21f};
+
+// Rounded silhouette in screen coordinates, with circular corners in display pixels.
+void rounded_panel(TerrainMesh& mesh, float x, float y, float w, float h,
+                   float radius, float aspect, Color color) {
+  const float ry = std::min(radius, h / 2);
+  const float rx = std::min(ry / aspect, w / 2);
+  const auto base = static_cast<unsigned short>(mesh.vertices.size());
+  for (int corner = 0; corner < 4; ++corner) {
+    const float cx = x + (corner == 0 || corner == 3 ? w - rx : rx);
+    const float cy = y + (corner < 2 ? h - ry : ry);
+    for (int step = 0; step <= 5; ++step) {
+      const float angle = (corner + step / 5.f) * 1.5707963f;
+      mesh.vertices.push_back({{cx + rx * std::cos(angle), cy + ry * std::sin(angle), 0},
+          {0,0}, {0,1,0}, {color[0],color[1],color[2]}});
+      const auto index = static_cast<unsigned short>(mesh.vertices.size() - 1);
+      if (index > base + 1)
+        mesh.indices[4].insert(mesh.indices[4].end(), {base, static_cast<unsigned short>(index-1), index});
+    }
+  }
+}
+
+bool project_tile(const Matrix& m, HexCoord cell, float elevation, float& x, float& y) {
+  const float wx = 1.7320508f * (cell.q + 0.5f * cell.r), wz = 1.5f * cell.r;
+  const float w = m[3]*wx + m[7]*elevation + m[11]*wz + m[15];
+  if (w <= 0) return false;
+  x = (m[0]*wx + m[4]*elevation + m[8]*wz + m[12])/w;
+  y = (m[1]*wx + m[5]*elevation + m[9]*wz + m[13])/w;
+  return std::abs(x) < 1 && std::abs(y) < 1;
+}
+
+void quest_badge(TerrainMesh& hud, float x, float y, float aspect, const Quest& quest,
+                 int remaining, const QuestOutcome* outcome = nullptr) {
+  const bool success = outcome && (outcome->new_completion || outcome->close_flag);
+  const bool failed = outcome && outcome->status == QuestStatus::Failed;
+  const Color paper = failed ? Color{1,.74f,.64f} : success ? Color{.78f,.94f,.69f} : parchment;
+  const char icon = quest.flag ? '!' : quest.terrain == 'W' ? '~' : quest.terrain == 'F' ? '^' : '#';
+  const Color accent = quest.terrain == 'W' ? Color{.10f,.43f,.53f} :
+                       quest.terrain == 'F' ? Color{.16f,.42f,.25f} : Color{.61f,.31f,.18f};
+  std::string label = quest.flag ? "" : quest.kind == QuestKind::Exact ? "=" : ">";
+  label += std::to_string(remaining);
+  if (outcome && outcome->merged_flag) label = "MERGE";
+  if (success) label += " +" + std::to_string(outcome->points) + " X" + std::to_string(outcome->tiles);
+  constexpr float pixel = .0056f;
+  const float width = .085f + label.size()*6*pixel;
+  const float left = std::clamp(x-width/2, -.99f, .99f-width);
+  rounded_panel(hud,left,y,width,.080f,.027f,aspect,ink);
+  rounded_panel(hud,left+.003f,y+.005f,width-.006f,.075f,.025f,aspect,paper);
+  append_text(hud,std::string(1,icon),left+.014f,y+.019f,.0065f,accent);
+  append_text(hud,label,left+.061f,y+.021f,pixel,ink);
 }
 }  // namespace
 
@@ -193,6 +243,7 @@ bool Renderer::init(const Mesh& mesh, const std::string& asset_dir, std::string&
   LOAD(active_texture, glActiveTexture)
   LOAD(uniform1i, glUniform1i)
   LOAD(disable, glDisable)
+  LOAD(blend_func, glBlendFunc)
   LOAD(scissor, glScissor)
 #undef LOAD
 
@@ -287,7 +338,9 @@ bool Renderer::init(const Mesh& mesh, const std::string& asset_dir, std::string&
   terrain_tint_ = gl_.get_uniform(terrain_program_, "u_tint");
   terrain_textured_ = gl_.get_uniform(terrain_program_, "u_textured");
   terrain_unlit_ = gl_.get_uniform(terrain_program_, "u_unlit");
+  terrain_opacity_ = gl_.get_uniform(terrain_program_, "u_opacity");
   gl_.use_program(terrain_program_);
+  gl_.uniform1(terrain_opacity_, 1);
   gl_.uniform1i(gl_.get_uniform(terrain_program_, "u_texture"), 0);
   gl_.gen_textures(4, textures_.data());
   const char* names[] = {"grass", "forest", "water", "village"};
@@ -359,7 +412,7 @@ void Renderer::draw(const AppState& state, const NormalFlow& flow, const Camera&
 
 void Renderer::shutdown() {
   for (GpuMesh* gpu : {&board_gpu_, &current_gpu_, &next_gpu_, &marker_gpu_,
-                       &preview_marker_gpu_, &hud_gpu_}) {
+                       &preview_marker_gpu_, &hud_gpu_, &award_gpu_}) {
     if (gpu->index) gl_.delete_buffers(1, &gpu->index);
     if (gpu->vertex) gl_.delete_buffers(1, &gpu->vertex);
     *gpu = {};
@@ -452,6 +505,8 @@ void Renderer::draw_normal(const NormalFlow& flow, const Camera& camera, int wid
     cached_draw_count_ = game->draw_count();
     cached_board_size_ = game->board().size();
   }
+  const int panel = std::min(width / 5, height / 5);
+  const int margin = std::max(6, height / 40);
   if (game) {
     draw_mesh(board_gpu_, true);
     TerrainMesh markers;
@@ -508,18 +563,25 @@ void Renderer::draw_normal(const NormalFlow& flow, const Camera& camera, int wid
       gl_.uniform1(terrain_unlit_, 0.0f);
     }
     if (game->next() && flow.page() == NormalPage::Playing) {
-      const int panel = std::min(width / 3, height / 3);
-      const int margin = 18;
       const int x = width - panel - margin, y = margin;
       gl_.enable(GL_SCISSOR_TEST);
       gl_.scissor(x, y, panel, panel);
-      gl_.clear_color(0.15f, 0.20f, 0.24f, 1.0f);
-      gl_.clear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+      gl_.clear(GL_DEPTH_BUFFER_BIT);
       gl_.disable(GL_SCISSOR_TEST);
       gl_.viewport(x, y, panel, panel);
+      TerrainMesh tray;
+      rounded_panel(tray,-1,-1,2,2,.30f,1,pine);
+      upload(hud_gpu_,tray);
+      const Matrix tray_view = {1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1};
+      gl_.uniform_matrix(terrain_mvp_,1,GL_FALSE,tray_view.data());
+      gl_.disable(GL_DEPTH_TEST);
+      gl_.uniform1(terrain_unlit_,1);
+      draw_mesh(hud_gpu_,false);
+      gl_.uniform1(terrain_unlit_,0);
+      gl_.enable(GL_DEPTH_TEST);
       Camera preview;
       preview.target = {0, 0, 0};
-      preview.distance = 4.5f;
+      preview.distance = 3.35f;
       const Matrix preview_projection = {f, 0, 0, 0, 0, f, 0, 0,
                                          0, 0, -1.002002f, -1, 0, 0, -0.2002002f, 0};
       const Matrix preview_mvp = multiply(preview_projection, preview.view_matrix());
@@ -546,17 +608,9 @@ void Renderer::draw_normal(const NormalFlow& flow, const Camera& camera, int wid
   auto line = [&](const std::string& text, float x, float y, bool selected = false) {
     append_text(hud, text, x, y, px, selected ? gold : white);
   };
-  if (game) {
-    std::ostringstream seed;
-    seed << "SEED " << std::setw(8) << std::setfill('0') << game->seed();
-    line(seed.str(), -0.93f, 0.83f);
-    line("LEFT " + std::to_string(game->remaining()), -0.93f, 0.69f);
-    const std::string score_text = "SCORE " + std::to_string(game->score());
-    line(score_text, 0.93f - score_text.size() * 6 * px, 0.83f, true);
-    if (game->next() && game->next()->quest)
-      line("NEXT " + quest_name(*game->next()->quest), 0.50f, -0.48f, true);
-    for (std::size_t i=0;flow.page()==NormalPage::Playing &&
-                              i<=game->board().size();++i) {
+  TerrainMesh award;
+  if (flow.page() == NormalPage::Playing) {
+    for (std::size_t i = 0; i <= game->board().size(); ++i) {
       const bool candidate=i==game->board().size();
       const Quest* q=candidate
           ? (game->current()&&game->current()->quest ? &*game->current()->quest : nullptr)
@@ -568,30 +622,14 @@ void Renderer::draw_normal(const NormalFlow& flow, const Camera& camera, int wid
       if(legal) for(const auto& o:forecast.quests)
         if(o.tile_index==i) {outcome=&o;break;}
       const HexCoord c=candidate?game->cursor():game->board()[i].coord;
-      float x=1.7320508f*(c.q+c.r*0.5f),z=1.5f*c.r;
-      const float clip_x=mvp[0]*x+mvp[8]*z+mvp[12];
-      const float clip_y=mvp[1]*x+mvp[5]*0.9f+mvp[9]*z+mvp[13];
-      const float clip_w=mvp[3]*x+mvp[7]*0.9f+mvp[11]*z+mvp[15];
-      if(clip_w<=0) continue;
-      const float sx=clip_x/clip_w,sy=clip_y/clip_w;
-      if(sx<-0.95f||sx>0.85f||sy<-0.9f||sy>0.9f) continue;
-      const bool failed=outcome&&outcome->status==QuestStatus::Failed;
-      const bool done=outcome&&(outcome->new_completion||outcome->close_flag);
-      const std::array<float,3> bubble=failed?std::array<float,3>{0.9f,0.24f,0.20f}
-          :done?std::array<float,3>{0.22f,0.66f,0.30f}
-          :std::array<float,3>{0.12f,0.18f,0.20f};
-      append_box(hud,sx-0.04f,sy-0.017f,0.22f,0.083f,bubble);
-      std::string label=q->flag ? "F"+std::to_string(outcome?outcome->open_edges:p.open_edges)
-          :std::string(1,q->terrain)+(q->kind==QuestKind::Exact?"=":"+")
-              +std::to_string(outcome?outcome->remaining:
-                  (candidate?q->target:p.remaining));
-      append_text(hud,label,sx-0.025f,sy-0.005f,0.009f,white);
-      if(outcome && outcome->points)
-        append_text(hud,"+"+std::to_string(outcome->points)+
-            " T"+std::to_string(outcome->tiles),sx-0.025f,sy-0.065f,0.007f,gold);
+      float x, y;
+      if (!project_tile(mvp, c, candidate ? 1.12f : .80f, x, y)) continue;
+      const int remaining = q->flag ? (outcome ? outcome->open_edges : p.open_edges)
+          : outcome ? outcome->remaining : candidate ? q->target : p.remaining;
+      quest_badge(hud, x, y, aspect, *q, remaining, outcome);
     }
   }
-  line("RULES " + std::to_string(normal_rules_version), -0.93f, 0.55f);
+
   if (flow.page() == NormalPage::Entry) {
     line("NORMAL", -0.42f, 0.44f, true);
     int row = 0;
@@ -614,36 +652,35 @@ void Renderer::draw_normal(const NormalFlow& flow, const Camera& camera, int wid
     line("REPLACE GAME", -0.45f, 0.20f, true);
     line("A YES B BACK", -0.45f, -0.16f);
   } else if (flow.page() == NormalPage::Playing) {
-    line(game->highlight_tasks() ? "Y MARK ON" : "Y MARK OFF", -0.93f, 0.10f,
-         game->highlight_tasks());
-    if (legal)
-      line("EDGE +" + std::to_string(preview_score.edge_points) +
-           " GROW +" + std::to_string(forecast.growth_points) +
-           " TASK +" + std::to_string(forecast.task_points), -0.93f, -0.48f);
-    else line("INVALID CELL", -0.93f, -0.48f);
-    if (legal && forecast.placement.compact_points)
-      line("CRIT +20", -0.93f, -0.35f, true);
-    if (legal) for (const QuestOutcome& outcome : forecast.quests)
-      if (outcome.merged_flag) { line("FLAGS MERGE", -0.93f, -0.25f, true); break; }
-    if (legal && (forecast.task_tiles||forecast.milestone_tiles))
-      line("TILES +" + std::to_string(forecast.task_tiles) +
-           " MILE +" + std::to_string(forecast.milestone_tiles), -0.93f, -0.57f, true);
-    if (game && award_time > 0.0f) {
-      const TurnAward& last = game->last_award();
-      line("EDGE +" + std::to_string(last.edge_points) + " GROW +" +
-           std::to_string(last.growth_points) + " TASK +" +
-           std::to_string(last.task_points), -0.93f, -0.69f, true);
-      line((last.compact_points?"CRIT +20 ":"") +
-           std::string("MILE +") + std::to_string(last.milestone_tiles) +
-           " TILES +" + std::to_string(last.bonus_tiles), -0.93f, -0.78f, true);
-      if (last.compact_points) line("CRIT +20", 0.19f, 0.44f, true);
+    const std::string total = std::to_string(game->score());
+    const float scoreWidth = .14f + .05f * total.size();
+    rounded_panel(hud,.96f-scoreWidth,.82f,scoreWidth,.12f,.06f,aspect,pine);
+    append_text(hud,"*",.98f-scoreWidth,.85f,.008f,gold);
+    append_text(hud,total,1.055f-scoreWidth,.85f,.0084f,parchment);
+
+    const float dockCenter = 1.f - (panel + 2.f*margin)/width;
+    const float dockTop = -1.f + 2.f*(panel+margin)/height;
+    const std::string stock = "X" + std::to_string(game->remaining());
+    rounded_panel(hud,dockCenter-.095f,-.935f,.19f,.072f,.034f,aspect,pine);
+    append_text(hud,stock,dockCenter-stock.size()*.018f,-.922f,.006f,parchment);
+    if (game->next() && game->next()->quest) {
+      const Quest& next = *game->next()->quest;
+      quest_badge(hud,dockCenter,dockTop-.025f,aspect,next,next.target);
     }
-    line("A PLACE B PAUSE", -0.93f, -0.87f);
-    if (game && game->next()) line("NEXT", 0.58f, -0.35f, true);
   } else if (flow.page() == NormalPage::Paused) {
-    line("PAUSED", -0.30f, 0.42f, true);
-    line("CONTINUE", -0.30f, 0.06f, flow.pause_selection() == 0);
-    line("MAIN MENU", -0.30f, -0.10f, flow.pause_selection() == 1);
+    rounded_panel(hud,-.48f,-.42f,.96f,.87f,.055f,aspect,parchment);
+    append_text(hud,"PAUSED",-.165f,.27f,.009f,ink);
+    for (int i=0; i<2; ++i) {
+      const float y = .065f - i*.16f;
+      const bool selected = flow.pause_selection()==i;
+      if (selected) rounded_panel(hud,-.33f,y-.03f,.66f,.12f,.04f,aspect,pine);
+      const std::string label = i==0 ? "CONTINUE" : "MAIN MENU";
+      append_text(hud,label,-static_cast<float>(label.size())*.023f,y,.0077f,selected ? parchment : ink);
+    }
+    std::ostringstream seed;
+    seed << "SEED " << std::setw(8) << std::setfill('0') << game->seed()
+         << "   RULES " << normal_rules_version;
+    append_text(hud,seed.str(),-.36f,-.315f,.0052f,ink);
   } else {
     line("FINISHED", -0.34f, 0.24f, true);
     if (game) line("FINAL " + std::to_string(game->score()), -0.34f, 0.05f, true);
@@ -651,6 +688,19 @@ void Renderer::draw_normal(const NormalFlow& flow, const Camera& camera, int wid
         " NUMBER " + std::to_string(game->completed_quests()) +
         " FLAGS " + std::to_string(game->completed_flags()), -0.34f, -0.07f);
     line("A OR B BACK", -0.34f, -0.14f);
+  }
+  if (game && award_time > 0 && game->board().size() > 1 &&
+      (flow.page() == NormalPage::Playing || flow.page() == NormalPage::Finished)) {
+    float x, y;
+    if (project_tile(mvp,game->board().back().coord,1.2f,x,y)) {
+      const TurnAward& last = game->last_award();
+      const std::string value = "+" + std::to_string(last.total_points());
+      const float w = .065f + value.size()*.048f;
+      x = std::clamp(x-w/2,-.98f,.98f-w);
+      y += .10f + .15f*(1.f-award_time);
+      rounded_panel(award,x,y,w,.096f,.048f,aspect,last.compact_points ? gold : Color{1,.87f,.58f});
+      append_text(award,value,x+.033f,y+.020f,.008f,ink);
+    }
   }
   upload(hud_gpu_, hud);
   const Matrix identity = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
@@ -661,5 +711,14 @@ void Renderer::draw_normal(const NormalFlow& flow, const Camera& camera, int wid
   gl_.uniform3(terrain_offset_, 0, 0, 0);
   gl_.uniform3(terrain_tint_, 1, 1, 1);
   draw_mesh(hud_gpu_, false);
+  if (!award.vertices.empty()) {
+    upload(award_gpu_,award);
+    gl_.enable(GL_BLEND);
+    gl_.blend_func(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA);
+    gl_.uniform1(terrain_opacity_,std::min(1.f,award_time*4.f));
+    draw_mesh(award_gpu_,false);
+    gl_.uniform1(terrain_opacity_,1);
+    gl_.disable(GL_BLEND);
+  }
   gl_.enable(GL_DEPTH_TEST);
 }

@@ -56,6 +56,7 @@ class Renderer {
     decltype(&glActiveTexture) active_texture{};
     decltype(&glUniform1i) uniform1i{};
     decltype(&glDisable) disable{};
+    decltype(&glBlendFunc) blend_func{};
     decltype(&glScissor) scissor{};
   } gl_;
   struct GpuMesh {
@@ -80,10 +81,10 @@ class Renderer {
   GLint rotation_location_ = -1;
   GLuint terrain_program_ = 0;
   std::array<GLuint, 4> textures_{};
-  GpuMesh board_gpu_, current_gpu_, next_gpu_, marker_gpu_, preview_marker_gpu_, hud_gpu_;
+  GpuMesh board_gpu_, current_gpu_, next_gpu_, marker_gpu_, preview_marker_gpu_, hud_gpu_, award_gpu_;
   std::size_t cached_board_size_ = 0;
   int cached_draw_count_ = -1;
   std::uint32_t cached_seed_ = 0;
   GLint terrain_mvp_ = -1, terrain_offset_ = -1, terrain_rotation_ = -1;
-  GLint terrain_tint_ = -1, terrain_textured_ = -1, terrain_unlit_ = -1;
+  GLint terrain_tint_ = -1, terrain_textured_ = -1, terrain_unlit_ = -1, terrain_opacity_ = -1;
 };
