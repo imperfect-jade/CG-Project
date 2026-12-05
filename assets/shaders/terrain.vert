@@ -7,6 +7,9 @@ uniform vec3 u_offset;
 uniform float u_rotation;
 uniform vec3 u_tint;
 uniform float u_unlit;
+uniform vec3 u_eye;
+uniform float u_specular;
+varying float v_highlight;
 varying vec2 v_uv;
 varying vec3 v_color;
 void main() {
@@ -18,6 +21,8 @@ void main() {
                 a_normal.y, -s * a_normal.x + c * a_normal.z);
   float light = mix(0.50 + 0.50 * max(dot(normalize(n), normalize(vec3(0.4, 0.9, 0.3))), 0.0), 1.0, u_unlit);
   v_color = a_color * u_tint * light;
-  v_uv = a_uv;
+  vec3 halfVector = normalize(normalize(vec3(0.4,0.9,0.3)) + normalize(u_eye - (p+u_offset)));
+  v_highlight = u_specular * pow(max(dot(normalize(n),halfVector),0.0),16.0);
+  v_uv = vec2(c*a_uv.x-s*a_uv.y, s*a_uv.x+c*a_uv.y) + u_offset.xz;
   gl_Position = u_mvp * vec4(p + u_offset, 1.0);
 }

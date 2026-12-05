@@ -53,13 +53,17 @@ int main() {
   state.apply(Action::Back);
   state.apply(Action::Right);
   state.apply(Action::Confirm);
+  assert(state.screen == Screen::Materials);
+  state.apply(Action::Back);
+  state.apply(Action::Right);
+  state.apply(Action::Confirm);
   assert(state.screen == Screen::Quit);
   state.apply(Action::Back);
   assert(state.screen == Screen::Quit);
 
   AppState wrap;
   wrap.apply(Action::Left);
-  assert(wrap.selection == 2);
+  assert(wrap.selection == 3);
   wrap.apply(Action::Right);
   assert(wrap.selection == 0);
 }

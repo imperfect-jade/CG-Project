@@ -7,6 +7,7 @@
 
 #include <SDL.h>
 #include "gles.hpp"
+#include "assets/art_pack.hpp"
 #include <array>
 #include <string>
 
@@ -16,9 +17,19 @@ class Renderer {
   void draw(const AppState& state, const NormalFlow& flow, const Camera& camera,
             int width, int height, float award_time);
   void shutdown();
+  void enter_materials() { selected_pack_ = active_pack_; }
+  void move_material(int step);
+  void choose_material();
 
  private:
+  bool activate_pack(int index, std::string& error);
+  void draw_materials(int width, int height);
+  std::vector<ArtPack> packs_;
+  int selected_pack_ = 0, active_pack_ = -1;
+  std::filesystem::path preference_;
+  std::string pack_message_;
   struct Gl {
+    decltype(&glGetError) get_error{};
     decltype(&glCreateShader) create_shader{};
     decltype(&glShaderSource) shader_source{};
     decltype(&glCompileShader) compile_shader{};
@@ -73,8 +84,8 @@ class Renderer {
   GLuint vertex_buffer_ = 0;
   GLuint index_buffer_ = 0;
   GLsizei index_count_ = 0;
-  std::array<GLsizei, 5> label_start_{};
-  std::array<GLsizei, 5> label_count_{};
+  std::array<GLsizei, 6> label_start_{};
+  std::array<GLsizei, 6> label_count_{};
   GLint mvp_location_ = -1;
   GLint offset_location_ = -1;
   GLint tint_location_ = -1;
@@ -86,5 +97,6 @@ class Renderer {
   int cached_draw_count_ = -1;
   std::uint32_t cached_seed_ = 0;
   GLint terrain_mvp_ = -1, terrain_offset_ = -1, terrain_rotation_ = -1;
+  GLint diffuse_ = -1, specular_ = -1, eye_ = -1;
   GLint terrain_tint_ = -1, terrain_textured_ = -1, terrain_unlit_ = -1, terrain_opacity_ = -1;
 };

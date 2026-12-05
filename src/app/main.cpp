@@ -95,9 +95,11 @@ int main(int argc, char** argv) {
     cursor_held = false;
   };
   auto confirm = [&] {
+    if (state.screen == Screen::Materials) { renderer.choose_material(); return; }
     if (state.screen != Screen::Normal) {
       const Screen before = state.screen;
       state.apply(Action::Confirm);
+      if (state.screen == Screen::Materials) renderer.enter_materials();
       if (before != Screen::Normal && state.screen == Screen::Normal) enter_normal();
       return;
     }
@@ -123,6 +125,7 @@ int main(int argc, char** argv) {
     } else flow.back();
   };
   auto direction_key = [&](int horizontal, int vertical) {
+    if (state.screen == Screen::Materials) { renderer.move_material(horizontal ? horizontal : -vertical); return; }
     if (state.screen != Screen::Normal) {
       if (horizontal) state.apply(horizontal < 0 ? Action::Left : Action::Right);
       return;

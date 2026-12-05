@@ -17,6 +17,19 @@ int main() {
     for (float value : vertex.uv) assert(std::isfinite(value));
     for (float value : vertex.normal) assert(std::isfinite(value));
   }
+  const std::array<char,6> edges{'G','F','W','V','G','F'};
+  for (int edge=0; edge<6; ++edge) {
+    std::array<int,6> contacts{};
+    contacts[edge] = 1;
+    auto joined = make_textured_tile(edges,1,.28f,contacts);
+    assert(joined.indices[4].size()+6 == tile.indices[4].size());
+    contacts[edge] = -1;
+    auto shore = make_textured_tile(edges,1,.28f,contacts);
+    assert(shore.indices[4].size() == tile.indices[4].size());
+    bool boundary = false;
+    for (const auto& vertex : shore.vertices) boundary |= vertex.position[1] > .14f;
+    assert(boundary);
+  }
   TerrainMesh board;
   append_world_tile(board, tile, 1, 0, 0);
   assert(board.vertices.size() == tile.vertices.size());
