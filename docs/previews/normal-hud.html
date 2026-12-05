@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Hexhaven · Normal 界面试稿</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#ede9de;color:#243f39;font:16px system-ui,sans-serif}main{max-width:880px;margin:4vh auto;padding:20px}h1{font-size:22px;margin:0 0 15px}svg{display:block;width:100%;border-radius:14px;background:#28484a}svg text{font-family:system-ui,sans-serif;font-weight:700}nav{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px}button{font:inherit;border:1px solid #788f81;background:#fffaf0;color:#233f38;padding:8px 14px;border-radius:8px;cursor:pointer}button:disabled{opacity:.5}.stamp .body{fill:#234e51;stroke:#b1d8ca}.stamp .ink{fill:#fff5d9}.body{fill:#fff2d5;stroke:#566955;stroke-width:2}.ink{fill:#214f55}.rise{animation:rise 1.15s ease-out forwards}@keyframes rise{0%{transform:translateY(8px);opacity:0}16%{opacity:1}68%{opacity:1}100%{transform:translateY(-25px);opacity:0}}[hidden]{display:none}
+</style>
+<main><h1>Hexhaven · 对局界面试稿</h1>
+<svg viewBox="0 0 800 600" aria-label="可操作的湖泊任务和落子得分示意">
+<defs><linearGradient id="sky" x2="0" y2="1"><stop stop-color="#203d42"/><stop offset="1" stop-color="#47635a"/></linearGradient>
+<g id="tile"><path d="M-41 0 -20-24 21-24 42 0 21 25 -20 25Z" fill="currentColor"/><path d="M-41 0 -20 25 21 25 42 0 42 8 21 33 -20 33 -41 8Z" fill="#aa8964"/></g>
+<path id="drop" d="M0 -11Q-14 4 -7 10Q0 17 7 10Q14 4 0 -11Z"/></defs>
+<rect width="800" height="600" fill="url(#sky)"/><g id="map"></g><use id="ghost" href="#tile" color="#69bdc0" opacity=".55" transform="translate(354,367)"/>
+<g transform="translate(650,31)"><rect width="125" height="46" rx="23" fill="#183636"/><path d="m25 11 4 8 9 1-7 6 2 9-8-5-8 5 2-9-7-6 9-1Z" fill="#efc86c"/><text id="total" x="104" y="33" text-anchor="end" fill="#fff1cb" font-size="29">30</text></g>
+<g transform="translate(680,490)"><rect x="-27" y="-28" width="116" height="105" rx="19" fill="#233f40"/><use href="#tile" transform="translate(30,10) scale(.77)" color="#79bcc0"/><text id="stock" x="30" y="61" text-anchor="middle" fill="#fbedd5" font-size="20">× 15</text></g>
+<g id="quest" transform="translate(417,246)"><path class="body" d="M-34-18h68q10 0 10 10v17q0 9-10 9H7l-7 9-7-9h-27q-10 0-10-9V-8q0-10 10-10Z"/><use href="#drop" x="-23" class="ink"/><text id="need" class="ink" x="10" y="9" text-anchor="middle" font-size="23">≥3</text></g>
+<g transform="translate(500,272)"><g id="award" opacity="0"><rect x="-34" y="-28" width="68" height="39" rx="19" fill="#ffda87"/><text x="0" text-anchor="middle" fill="#47351e" font-size="25">+20</text></g></g>
+<g id="pause" hidden><rect width="800" height="600" fill="#122c2e" opacity=".78"/><rect x="232" y="169" width="336" height="238" rx="20" fill="#fbefd9"/><g fill="#27463c" text-anchor="middle"><text x="400" y="226" font-size="30">暂停</text><text x="400" y="282" font-size="21">继续游戏</text><text x="400" y="320" font-size="21">返回主菜单</text><text x="400" y="376" font-size="15">种子 21621005　·　规则 3</text></g></g>
+</svg><nav><button id="theme">比较深色徽章</button><button id="preview">预演连接</button><button id="place">放置地块</button><button id="menu">暂停</button></nav>
+<script>
+const el=id=>document.getElementById(id);
+const positions=[[-2,0,'#8caa70'],[-2,1,'#669275'],[-1,-1,'#9db774'],[-1,0,'#81b5ad'],[-1,1,'#b9bb81'],[0,-1,'#71a298'],[0,0,'#70b6b8'],[0,1,'#a7b781'],[1,0,'#6db4b7']];
+// Flat-topped axial hexes projected onto the board plane.
+positions.sort((a,b)=>(a[1]+a[0]/2)-(b[1]+b[0]/2));
+for(const [q,r,color] of positions){const t=document.createElementNS('http://www.w3.org/2000/svg','use');t.setAttribute('href','#tile');t.setAttribute('transform','translate('+(417+63*q)+' '+(292+50*r+25*q)+')');t.setAttribute('color',color);el('map').append(t);}
+let dark=false,paused=false,placed=false,preview=false;
+document.querySelector('nav').addEventListener('click',()=>{
+  el('ghost').setAttribute('transform',preview||placed?'translate(480,267)':'translate(354,367)');
+  el('ghost').setAttribute('opacity',placed?'1':'.55');
+});
+el('theme').onclick=()=>{dark=!dark;el('quest').classList.toggle('stamp',dark);el('theme').textContent=dark?'比较浅色徽章':'比较深色徽章'};
+el('preview').onclick=()=>{preview=!preview;el('need').textContent=preview?'≥2':'≥3';el('preview').textContent=preview?'移开候选块':'预演连接'};
+el('place').onclick=()=>{placed=!placed;el('total').textContent=placed?'50':'30';el('stock').textContent=placed?'× 14':'× 15';el('need').textContent=placed?'≥2':'≥3';el('award').classList.toggle('rise',placed);el('place').textContent=placed?'重放示例':'放置地块';el('preview').disabled=placed;preview=false;el('preview').textContent='预演连接'};
+el('menu').onclick=()=>{paused=!paused;el('pause').toggleAttribute('hidden',!paused);el('menu').textContent=paused?'继续':'暂停';el('place').disabled=paused;el('preview').disabled=paused||placed};
+</script></main></html>
