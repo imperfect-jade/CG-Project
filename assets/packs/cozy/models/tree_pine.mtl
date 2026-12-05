@@ -1,0 +1,17 @@
+newmtl bark
+Ka 0.2 0.2 0.2
+Kd 0.39 0.3 0.22
+Ks 0.0 0.0 0.0
+Ns 1.0
+
+newmtl pine_dark
+Ka 0.2 0.2 0.2
+Kd 0.25 0.43 0.32
+Ks 0.0 0.0 0.0
+Ns 1.0
+
+newmtl pine_light
+Ka 0.2 0.2 0.2
+Kd 0.34 0.53 0.37
+Ks 0.0 0.0 0.0
+Ns 1.0

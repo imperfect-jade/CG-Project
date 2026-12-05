@@ -1,0 +1,43 @@
+{
+  "format_version": 1,
+  "id": "cozy",
+  "name": "温馨乡村样例",
+  "terrain": {
+    "G": {
+      "texture": "textures/grass.png",
+      "diffuse": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "specular": 0.06
+    },
+    "F": {
+      "texture": "textures/forest.png",
+      "diffuse": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "specular": 0.07
+    },
+    "W": {
+      "texture": "textures/water.png",
+      "diffuse": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "specular": 0.2
+    },
+    "V": {
+      "texture": "textures/village.png",
+      "diffuse": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "specular": 0.07
+    }
+  }
+}
