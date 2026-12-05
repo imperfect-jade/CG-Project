@@ -14,14 +14,21 @@ def project(x,y,z):
     return (CX+S*(.94*x-.342*z), CY+S*(.342*x+.94*z)*.66-y*S*.753)
 
 def load(name):
+    return load_obj(PACK/'models'/f'{name}.obj')
+
+
+def load_obj(path):
+    lines=path.read_text().splitlines()
+    material_name=next(line.split(maxsplit=1)[1] for line in lines if line.startswith('mtllib '))
     colors={}
-    for line in (PACK/'models'/f'{name}.mtl').read_text().splitlines():
+    for line in (path.parent/material_name).read_text().splitlines():
         data=line.split()
         if data and data[0]=='newmtl': key=data[1]
         if data and data[0]=='Kd': colors[key]=np.array(data[1:],float)*255
     vertices,faces=[],[]
-    for line in (PACK/'models'/f'{name}.obj').read_text().splitlines():
+    for line in lines:
         data=line.split()
+        if not data: continue
         if data[0]=='v': vertices.append([float(n) for n in data[1:]])
         if data[0]=='usemtl': key=data[1]
         if data[0]=='f': faces.append((np.array([vertices[int(i)-1] for i in data[1:]]),colors[key]))

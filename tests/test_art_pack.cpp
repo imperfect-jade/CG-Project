@@ -1,4 +1,5 @@
 #include "assets/art_pack.hpp"
+#include <algorithm>
 #include <cassert>
 #include <fstream>
 
@@ -7,10 +8,16 @@ int main(int argc, char** argv) {
   namespace fs = std::filesystem;
   const fs::path packs = fs::u8path(argv[1]);
   const auto catalog = discover_art_packs(packs);
-  assert(catalog.size() == 2 && catalog[0].id == "cozy" && catalog[1].id == "test_placeholder");
   for (const auto& pack : catalog) assert(pack.error.empty() && !pack.name.empty());
-  assert(catalog[0].terrain[2].texture.filename() == "water.png");
-  assert(catalog[0].terrain[2].specular == .2f);
+  for (const auto* id : {"cozy", "orchard", "test_placeholder"}) {
+    const auto pack = std::find_if(catalog.begin(), catalog.end(),
+                                   [id](const auto& entry) { return entry.id == id; });
+    assert(pack != catalog.end());
+    if (pack->id == "cozy") {
+      assert(pack->terrain[2].texture.filename() == "water.png");
+      assert(pack->terrain[2].specular == .2f);
+    }
+  }
 
   const auto fixture = fs::current_path()/"pack-manifest-fixture";
   fs::create_directories(fixture/"tile");

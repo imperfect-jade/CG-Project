@@ -1,0 +1,17 @@
+newmtl pigment_e9ae48
+Kd 0.91373 0.68235 0.28235
+
+newmtl pigment_dc9a40
+Kd 0.86275 0.60392 0.25098
+
+newmtl pigment_f6c661
+Kd 0.96471 0.77647 0.38039
+
+newmtl pigment_ffdb7a
+Kd 1.00000 0.85882 0.47843
+
+newmtl pigment_dc8547
+Kd 0.86275 0.52157 0.27843
+
+newmtl pigment_483d33
+Kd 0.28235 0.23922 0.20000

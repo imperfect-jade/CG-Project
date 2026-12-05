@@ -25,7 +25,7 @@
 项目不使用现成游戏引擎。当前程序用自写 GLSL ES 着色器、VBO/IBO、深度测试和资源包清单指定的 G/F/W/V 地表材质绘制六棱柱。Normal 以全草地中心块开局，按种子生成当前块与下一块；右下角固定预览下一块，右上角显示分数。设计见 [Normal 模式设计](docs/NORMAL_MODE_DESIGN.md)。
 
 ## 材质选择
-从主菜单进入 **MATERIALS**，方向键浏览内置包，A（键盘 Enter）应用，B（Esc）返回。下方四个色样显示正在使用的地表。首次启动使用温馨乡村样例 `cozy`；选择保存在程序目录的 `selected_pack.txt`，可返回 Normal 继续同一局。
+从主菜单进入 **MATERIALS**，方向键浏览内置包，A（键盘 Enter）应用，B（Esc）返回。下方四个色样显示正在使用的地表。首次启动使用「河湾 · 金枫午后」`cozy`，也可选择「花溪 · 春日果园」`orchard` 的地表材质；选择保存在程序目录的 `selected_pack.txt`，可返回 Normal 继续同一局。
 
 ## Windows 本机预览
 
