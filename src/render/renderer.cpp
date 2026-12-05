@@ -543,30 +543,23 @@ void Renderer::draw_normal(const NormalFlow& flow, const Camera& camera, int wid
       gl_.clear(GL_DEPTH_BUFFER_BIT);
       gl_.disable(GL_SCISSOR_TEST);
       gl_.viewport(x, y, panel, panel);
-      TerrainMesh tray;
-      const int backs = std::min(game->stock(), 3);
-      for (int layer = backs; layer >= 0; --layer) {
-        const float left = -.97f + .09f * layer;
-        const float bottom = -.69f - .09f * layer;
-        rounded_panel(tray,left,bottom,1.66f,1.62f,.18f,1,ink);
-        rounded_panel(tray,left+.025f,bottom+.035f,1.61f,1.56f,.15f,1,
-                      layer == 0 ? pine : Color{.73f,.78f,.64f});
-      }
-      upload(hud_gpu_,tray);
-      const Matrix tray_view = {1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1};
-      gl_.uniform_matrix(terrain_mvp_,1,GL_FALSE,tray_view.data());
-      gl_.disable(GL_DEPTH_TEST);
-      gl_.uniform1(terrain_unlit_,1);
-      draw_mesh(hud_gpu_,false);
-      gl_.uniform1(terrain_unlit_,0);
-      gl_.enable(GL_DEPTH_TEST);
+      const int layers = std::min(game->stock(), 3);
+      constexpr float tileHeight = .28f;
       Camera preview;
-      preview.target = {.16f, -.14f, 0};
-      preview.distance = 3.35f;
+      preview.target = {0, -.5f * layers * tileHeight, 0};
+      preview.distance = 2.85f;
       const Matrix preview_projection = {f, 0, 0, 0, 0, f, 0, 0,
                                          0, 0, -1.002002f, -1, 0, 0, -0.2002002f, 0};
       const Matrix preview_mvp = multiply(preview_projection, preview.view_matrix());
       gl_.uniform_matrix(terrain_mvp_, 1, GL_FALSE, preview_mvp.data());
+      // The lower tiles show only their wooden edges; the top is the actual next draw.
+      for (int layer = layers; layer > 0; --layer) {
+        gl_.uniform3(terrain_offset_, .045f * layer, -tileHeight * layer, 0);
+        gl_.uniform3(terrain_tint_, .78f, .71f, .60f);
+        draw_mesh(next_gpu_, false);
+      }
+      gl_.uniform3(terrain_offset_, 0, 0, 0);
+      gl_.uniform3(terrain_tint_, 1, 1, 1);
       draw_mesh(next_gpu_, true);
       gl_.viewport(0, 0, width, height);
     }
@@ -601,6 +594,17 @@ void Renderer::draw_normal(const NormalFlow& flow, const Camera& camera, int wid
     }
   }
 
+  const bool paused = flow.page() == NormalPage::Paused;
+  const bool finished = flow.page() == NormalPage::Finished;
+  if (paused || finished) {
+    const float bottom = finished ? -.56f : -.42f;
+    rounded_panel(hud,-.48f,bottom,.96f,.45f-bottom,.055f,aspect,parchment);
+  }
+  auto dialog_button = [&](const std::string& label, float y, bool selected) {
+    if (selected) rounded_panel(hud,-.33f,y-.03f,.66f,.12f,.04f,aspect,pine);
+    constexpr float pixel = .0077f;
+    append_text(hud,label,-3.f*pixel*label.size(),y,pixel,selected ? parchment : ink);
+  };
   if (flow.page() == NormalPage::Entry) {
     line("NORMAL", -0.42f, 0.44f, true);
     int row = 0;
@@ -632,36 +636,35 @@ void Renderer::draw_normal(const NormalFlow& flow, const Camera& camera, int wid
     const float dockCenter = 1.f - (panel + 2.f*margin)/width;
     const float dockTop = -1.f + 2.f*(panel+margin)/height;
     const std::string stock = "X" + std::to_string(game->remaining());
-    rounded_panel(hud,dockCenter-.095f,-.935f,.19f,.072f,.034f,aspect,pine);
+    append_text(hud,stock,dockCenter-stock.size()*.018f+.003f,-.926f,.006f,ink);
     append_text(hud,stock,dockCenter-stock.size()*.018f,-.922f,.006f,parchment);
     if (game->next() && game->next()->quest) {
       const Quest& next = *game->next()->quest;
       quest_badge(hud,dockCenter,dockTop-.025f,aspect,next,next.target);
     }
-  } else if (flow.page() == NormalPage::Paused) {
-    rounded_panel(hud,-.48f,-.42f,.96f,.87f,.055f,aspect,parchment);
+  } else if (paused) {
     append_text(hud,"PAUSED",-.165f,.27f,.009f,ink);
-    for (int i=0; i<2; ++i) {
-      const float y = .065f - i*.16f;
-      const bool selected = flow.pause_selection()==i;
-      if (selected) rounded_panel(hud,-.33f,y-.03f,.66f,.12f,.04f,aspect,pine);
-      const std::string label = i==0 ? "CONTINUE" : "MAIN MENU";
-      append_text(hud,label,-static_cast<float>(label.size())*.023f,y,.0077f,selected ? parchment : ink);
-    }
+    dialog_button("CONTINUE",.065f,flow.pause_selection()==0);
+    dialog_button("MAIN MENU",-.095f,flow.pause_selection()==1);
     std::ostringstream seed;
     seed << "SEED " << std::setw(8) << std::setfill('0') << game->seed()
          << "   RULES " << normal_rules_version;
     append_text(hud,seed.str(),-.36f,-.315f,.0052f,ink);
-  } else {
-    line("FINISHED", -0.34f, 0.24f, true);
-    if (game) line("FINAL " + std::to_string(game->score()), -0.34f, 0.05f, true);
-    if (game) line("TASKS " + std::to_string(game->completed_total()) +
-        " NUMBER " + std::to_string(game->completed_quests()) +
-        " FLAGS " + std::to_string(game->completed_flags()), -0.34f, -0.07f);
-    line("A OR B BACK", -0.34f, -0.14f);
+  } else if (finished) {
+    append_text(hud,"FINAL SCORE",-.231f,.30f,.007f,ink);
+    const std::string score = std::to_string(game->score());
+    append_text(hud,score,-.039f*score.size(),.13f,.013f,pine);
+    auto stat = [&](const char* label, int count, float y) {
+      const std::string number = std::to_string(count);
+      append_text(hud,label,-.33f,y,.0065f,ink);
+      append_text(hud,number,.33f-.039f*number.size(),y,.0065f,ink);
+    };
+    stat("TASKS TOTAL",game->completed_total(),-.035f);
+    stat("NUMBER QUESTS",game->completed_quests(),-.15f);
+    stat("FLAGS",game->completed_flags(),-.265f);
+    dialog_button("BACK",-.445f,true);
   }
-  if (game && award_time > 0 && game->board().size() > 1 &&
-      (flow.page() == NormalPage::Playing || flow.page() == NormalPage::Finished)) {
+  if (flow.page() == NormalPage::Playing && award_time > 0 && game->board().size() > 1) {
     float x, y;
     if (project_tile(mvp,game->board().back().coord,1.2f,x,y)) {
       const TurnAward& last = game->last_award();
