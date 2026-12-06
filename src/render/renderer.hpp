@@ -102,7 +102,12 @@ class Renderer {
   GLint tint_location_ = -1;
   GLint rotation_location_ = -1;
   GLuint terrain_program_ = 0;
-  std::array<GLuint, 4> textures_{};
+  std::vector<unsigned char> title_glyphs_;
+  float backdrop_aspect_ = 0;
+  GpuMesh backdrop_quad_;
+  void backdrop(int width, int height, float brightness);
+  void music_panel(TerrainMesh& panel, const Music& music, int row, float aspect);
+  std::array<GLuint, 5> textures_{};
   GpuMesh board_gpu_, current_gpu_, next_gpu_, marker_gpu_, hud_gpu_, award_gpu_;
   std::size_t cached_board_size_ = 0;
   int cached_draw_count_ = -1;

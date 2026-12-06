@@ -28,7 +28,14 @@ if ! mv $staging/assets/packs $remoteApp/assets/packs; then
   if [ -d $staging/previous-packs ]; then mv $staging/previous-packs $remoteApp/assets/packs; fi
   exit 1
 fi
-rm -rf $staging/previous-packs
+if [ -d $remoteApp/assets/music ]; then
+  mv $remoteApp/assets/music $staging/previous-music
+fi
+if ! mv $staging/assets/music $remoteApp/assets/music; then
+  if [ -d $staging/previous-music ]; then mv $staging/previous-music $remoteApp/assets/music; fi
+  exit 1
+fi
+rm -rf $staging/previous-packs $staging/previous-music
 mv -f $staging/hexhaven $remoteApp/hexhaven
 cp -R $staging/. $remoteApp/
 chmod +x $remoteApp/launch.sh $remoteApp/hexhaven

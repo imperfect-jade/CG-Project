@@ -54,6 +54,9 @@ int main() {
   state.apply(Action::Right);
   state.apply(Action::Confirm);
   assert(state.screen == Screen::Settings);
+  state.apply(Action::Confirm);
+  assert(state.screen == Screen::Music);
+  state.apply(Action::Back);
   state.apply(Action::Right);
   state.apply(Action::Confirm);
   assert(state.screen == Screen::Materials);

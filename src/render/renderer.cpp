@@ -338,6 +338,18 @@ bool Renderer::init(const Mesh& mesh, const std::string& asset_dir, std::string&
   gl_.uniform1(terrain_opacity_, 1);
   gl_.uniform1i(gl_.get_uniform(terrain_program_, "u_texture"), 0);
   const auto assets = std::filesystem::u8path(asset_dir);
+  std::ifstream font(assets/"fonts"/"title-glyphs.bin",std::ios::binary);
+  title_glyphs_.resize(65536*32);
+  if (!font.read(reinterpret_cast<char*>(title_glyphs_.data()),title_glyphs_.size())) {
+    error = "Missing song title font"; shutdown(); return false;
+  }
+  TerrainMesh quad;
+  for (int i=0; i<4; ++i) {
+    const float u=i%2, v=i/2;
+    quad.vertices.push_back({{2*u-1,2*v-1,0},{u,1-v},{0,1,0},{1,1,1}});
+  }
+  quad.indices[0]={0,1,2,1,3,2};
+  upload(backdrop_quad_,quad);
   packs_ = discover_art_packs(assets/"packs");
   layout_ = assets/"layouts"/"countryside.json";
   preference_ = assets.parent_path()/"selected_pack.txt";
@@ -359,27 +371,31 @@ bool Renderer::init(const Mesh& mesh, const std::string& asset_dir, std::string&
 bool Renderer::activate_pack(int index, std::string& error) {
   const ArtPack& pack = packs_[index];
   if (!pack.error.empty()) { error = pack.error; return false; }
-  std::array<GLuint,4> staged{};
-  gl_.gen_textures(4,staged.data());
-  for (int i=0; i<4; ++i) {
+  std::array<GLuint,5> staged{};
+  float aspect = 0;
+  gl_.gen_textures(pack.board_background.empty()?4:5,staged.data());
+  for (int i=0; i<5 && staged[i]; ++i) {
+    const bool board = i==4;
+    const auto& path = board ? pack.board_background : pack.terrain[i].texture;
     int width, height, channels;
-    auto* pixels = stbi_load(pack.terrain[i].texture.u8string().c_str(),&width,&height,&channels,4);
-    if (!pixels || (width & (width-1)) || (height & (height-1))) {
-      error = "Invalid repeatable PNG";
+    auto* pixels = stbi_load(path.u8string().c_str(),&width,&height,&channels,4);
+    if (!pixels || (!board && ((width & (width-1)) || (height & (height-1))))) {
+      error = board ? "Invalid board PNG" : "Invalid repeatable PNG";
       stbi_image_free(pixels);
-      gl_.delete_textures(4,staged.data());
+      gl_.delete_textures(5,staged.data());
       return false;
     }
+    if (board) aspect = static_cast<float>(width)/height;
     gl_.bind_texture(GL_TEXTURE_2D,staged[i]);
     gl_.tex_image(GL_TEXTURE_2D,0,GL_RGBA,width,height,0,GL_RGBA,GL_UNSIGNED_BYTE,pixels);
     stbi_image_free(pixels);
     gl_.tex_parameter(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
     gl_.tex_parameter(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-    gl_.tex_parameter(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
-    gl_.tex_parameter(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
+    gl_.tex_parameter(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, board ? GL_CLAMP_TO_EDGE : GL_REPEAT);
+    gl_.tex_parameter(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, board ? GL_CLAMP_TO_EDGE : GL_REPEAT);
     if (gl_.get_error() != GL_NO_ERROR) {
       error = "Texture upload failed";
-      gl_.delete_textures(4,staged.data());
+      gl_.delete_textures(5,staged.data());
       return false;
     }
   }
@@ -399,14 +415,15 @@ bool Renderer::activate_pack(int index, std::string& error) {
     }
   } catch (const std::exception& ex) {
     release_decorations(props);
-    gl_.delete_textures(4,staged.data());
+    gl_.delete_textures(5,staged.data());
     error = ex.what();
     return false;
   }
   props.swap(decorations_);
   release_decorations(props);
+  backdrop_aspect_=aspect;
   textures_.swap(staged);
-  gl_.delete_textures(4,staged.data());
+  gl_.delete_textures(5,staged.data());
   active_pack_ = index;
   return true;
 }
@@ -442,12 +459,37 @@ void pack_name(TerrainMesh& mesh, const ArtPack& pack, float x, float y, Color c
 }
 }
 
+void Renderer::backdrop(int width, int height, float brightness) {
+  gl_.viewport(0,0,width,height);
+  gl_.clear_color(.10f,.13f,.18f,1);
+  gl_.clear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);
+  if (!textures_[4]) return;
+  const float ratio = backdrop_aspect_*height/width;
+  const Matrix cover = {std::max(1.f,ratio),0,0,0, 0,std::max(1.f,1.f/ratio),0,0,
+                        0,0,1,0, 0,0,0,1};
+  gl_.disable(GL_DEPTH_TEST);
+  gl_.use_program(terrain_program_);
+  gl_.uniform_matrix(terrain_mvp_,1,GL_FALSE,cover.data());
+  gl_.uniform3(terrain_offset_,0,0,0);
+  gl_.uniform3(terrain_tint_,brightness,brightness,brightness);
+  gl_.uniform3(eye_,0,3,0);
+  gl_.uniform3(diffuse_,1,1,1);
+  gl_.uniform1(specular_,0);
+  gl_.uniform1(terrain_rotation_,0);
+  gl_.uniform1(terrain_unlit_,1);
+  gl_.uniform1(terrain_textured_,1);
+  gl_.active_texture(GL_TEXTURE0);
+  gl_.bind_texture(GL_TEXTURE_2D,textures_[4]);
+  bind_vertices(backdrop_quad_.vertex);
+  gl_.bind_buffer(GL_ELEMENT_ARRAY_BUFFER,backdrop_quad_.index);
+  gl_.draw_elements(GL_TRIANGLES,6,GL_UNSIGNED_SHORT,nullptr);
+  gl_.enable(GL_DEPTH_TEST);
+}
+
 void Renderer::draw_settings(const AppState& state, const Music& music, int width, int height) {
   if (width<=0 || height<=0) return;
   const float aspect = static_cast<float>(width)/height;
   gl_.viewport(0,0,width,height);
-  gl_.clear_color(.09f,.15f,.16f,1);
-  gl_.clear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);
   gl_.disable(GL_DEPTH_TEST);
   gl_.use_program(terrain_program_);
   const Matrix identity = {1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1};
@@ -462,6 +504,8 @@ void Renderer::draw_settings(const AppState& state, const Music& music, int widt
   TerrainMesh swatches;
   if (state.screen == Screen::Materials) {
     material_panel(panel,swatches,aspect);
+  } else if (state.screen == Screen::Music) {
+    music_panel(panel,music,state.music_row,aspect);
   } else if (state.screen == Screen::Controls) {
     append_text(panel,"CONTROLS",-.63f,.55f,.009f,ink);
     const char* bindings[][2] = {
@@ -487,7 +531,7 @@ void Renderer::draw_settings(const AppState& state, const Music& music, int widt
       if (i==0) append_text(panel,music.enabled()?"ON":"OFF",.40f,y,.008f,color);
     }
     if (music.enabled()) append_text(panel,music.status(),-.60f,-.36f,.0065f,ink);
-    append_text(panel,state.settings_selection==0?"A TOGGLE    B BACK":"A OPEN    B BACK",-.60f,-.65f,.0055f,ink);
+    append_text(panel,"A OPEN    B BACK",-.60f,-.65f,.0055f,ink);
   }
   upload(hud_gpu_,panel);
   draw_mesh(hud_gpu_,false);
@@ -496,6 +540,58 @@ void Renderer::draw_settings(const AppState& state, const Music& music, int widt
     draw_mesh(hud_gpu_,true);
   }
   gl_.enable(GL_DEPTH_TEST);
+}
+
+void Renderer::music_panel(TerrainMesh& panel, const Music& music, int row, float aspect) {
+  append_text(panel,"MUSIC",-.63f,.60f,.009f,ink);
+  auto highlight = [&](int item, float y) {
+    if (row!=item) return ink;
+    rounded_panel(panel,-.66f,y-.017f,1.32f,.097f,.02f,aspect,pine);
+    return parchment;
+  };
+  const auto power = highlight(0,.43f);
+  append_text(panel,"PLAYBACK",-.61f,.43f,.007f,power);
+  append_text(panel,music.enabled()?"ON":"OFF",.39f,.43f,.007f,power);
+  const auto mode = highlight(1,.31f);
+  append_text(panel,"MODE",-.61f,.31f,.007f,mode);
+  append_text(panel,music.repeats_one()?"REPEAT ONE":"IN ORDER",.16f,.31f,.0068f,mode);
+
+  constexpr int visible = 7;
+  const int first = std::max(0,row-2-visible+1);
+  for (int i=first; i<std::min(first+visible,music.count()); ++i) {
+    const float y=.13f-(i-first)*.115f;
+    const auto color=highlight(i+2,y);
+    append_text(panel,std::to_string(i+1),-.61f,y+.007f,.0055f,color);
+    if (music.enabled() && i==music.current()) append_box(panel,-.68f,y+.004f,.015f,.055f,pine);
+    const auto title=music.title(i);
+    constexpr float px=.0038f;
+    const auto advance=[](char32_t ch){return ch<128 ? 10 : 16;};
+    int length=0;
+    for (auto ch : title) length += advance(ch);
+    constexpr float left=-.51f, right=.61f;
+    const float excess=std::max(0.f,length*px-(right-left));
+    const float shift=(row==i+2 && excess>0)
+        ? std::clamp(std::fmod(SDL_GetTicks()*.00020f,excess+.40f)-.20f,0.f,excess) : 0.f;
+    float x=left-shift;
+    for (char32_t ch : title) {
+      const auto* glyph=&title_glyphs_[32*(ch<65536 ? ch : U'?')];
+      for (int r=0;r<16;++r) {
+        for (int c=0;c<16;) {
+          auto filled=[&](int col){return glyph[r*2+col/8] & (128>>(col%8));};
+          if (!filled(c)) { ++c; continue; }
+          const int start=c++;
+          while (c<16 && filled(c)) ++c;
+          const float x0=std::max(left,x+px*start), x1=std::min(right,x+px*c);
+          if (x1>x0) append_box(panel,x0,y+(15-r)*px*aspect,x1-x0,px*aspect,color);
+        }
+      }
+      x+=px*advance(ch);
+      if (x>=right) break;
+    }
+  }
+  if (music.count()==0 || (music.enabled() && music.current()<0))
+    append_text(panel,music.status().empty()?"NO MP3 FILES":music.status(),-.60f,.21f,.0055f,ink);
+  append_text(panel,row<2?"A CHANGE    B BACK":"A PLAY    B BACK",-.60f,-.69f,.0055f,ink);
 }
 
 void Renderer::material_panel(TerrainMesh& panel, TerrainMesh& swatches, float aspect) {
@@ -545,15 +641,15 @@ void Renderer::choose_material() {
 
 void Renderer::draw(const AppState& state, const NormalFlow& flow, const Camera& camera,
                     int width, int height, float award_time, const Music& music) {
-  if (state.screen == Screen::Settings || state.screen == Screen::Controls || state.screen == Screen::Materials) {
+  if (width<=0 || height<=0) return;
+  backdrop(width,height,state.screen == Screen::Menu || state.screen == Screen::Creative ? .48f : 1.f);
+  if (state.screen == Screen::Music || state.screen == Screen::Settings || state.screen == Screen::Controls || state.screen == Screen::Materials) {
     draw_settings(state,music,width,height);
     return;
   }
   if (state.screen == Screen::Normal) { draw_normal(flow, camera, width, height, award_time); return; }
   if (width <= 0 || height <= 0) return;
   gl_.viewport(0, 0, width, height);
-  gl_.clear_color(0.10f, 0.13f, 0.18f, 1.0f);
-  gl_.clear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
   const float f = 1.7320508f;
   const float aspect = static_cast<float>(width) / static_cast<float>(height);
   const Matrix projection = {f / aspect, 0, 0, 0, 0, f, 0, 0,
@@ -605,12 +701,12 @@ void Renderer::release_decorations(PropBuffers& buffers) {
 void Renderer::shutdown() {
   release_decorations(decorations_);
   for (GpuMesh* gpu : {&board_gpu_, &current_gpu_, &next_gpu_, &marker_gpu_,
-                       &hud_gpu_, &award_gpu_}) {
+                       &hud_gpu_, &award_gpu_, &backdrop_quad_}) {
     if (gpu->index) gl_.delete_buffers(1, &gpu->index);
     if (gpu->vertex) gl_.delete_buffers(1, &gpu->vertex);
     *gpu = {};
   }
-  if (textures_[0]) gl_.delete_textures(4, textures_.data());
+  if (textures_[0]) gl_.delete_textures(5, textures_.data());
   textures_ = {};
   if (terrain_program_) gl_.delete_program(terrain_program_);
   terrain_program_ = 0;
@@ -684,8 +780,6 @@ void Renderer::draw_normal(const NormalFlow& flow, const Camera& camera, int wid
                            int height, float award_time) {
   if (width <= 0 || height <= 0) return;
   gl_.viewport(0, 0, width, height);
-  gl_.clear_color(0.08f, 0.12f, 0.16f, 1.0f);
-  gl_.clear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
   gl_.enable(GL_DEPTH_TEST);
   gl_.use_program(terrain_program_);
   gl_.active_texture(GL_TEXTURE0);

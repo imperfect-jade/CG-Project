@@ -11,15 +11,25 @@ class Music {
   void init(const std::filesystem::path& assets);
   void toggle();
   void update();
+  void select_track(int index);
+  void toggle_repeat();
+  bool repeats_one() const { return repeat_one_; }
+  int count() const { return static_cast<int>(tracks_.size()); }
+  int current() const { return current_; }
+  std::u32string title(int index) const { return tracks_.at(index).stem().u32string(); }
   void close();
   bool enabled() const { return enabled_; }
   const std::string& status() const { return status_; }
 
  private:
   void play_next();
+  void save() const;
   static void SDLCALL fill(void* user, Uint8* buffer, int bytes);
   std::vector<std::filesystem::path> tracks_;
   std::filesystem::path preference_;
+  int current_ = -1;
+  bool repeat_one_ = false;
+  std::string start_file_;
   size_t next_ = 0;
   bool enabled_ = true;
   SDL_AudioDeviceID device_ = 0;

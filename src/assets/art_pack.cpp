@@ -64,6 +64,8 @@ ArtPack read_art_pack(const fs::path& directory) {
       for (int c=0; c<3; ++c) material.diffuse[c] = coefficient(diffuse.get(c));
       material.specular = coefficient(field(surface,"specular"));
     }
+    if (root.contains("backgrounds"))
+      pack.board_background = pack_file(directory,directory,string_value(root.get("backgrounds"),"board"),".png");
     if (root.contains("models")) {
       const auto& models = root.get("models");
       if (!models.is<picojson::object>()) throw std::runtime_error("Invalid models");

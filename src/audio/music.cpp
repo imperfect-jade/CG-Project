@@ -4,11 +4,12 @@
 #include <cctype>
 #include <cstring>
 #include <fstream>
+#include <iomanip>
 
 void Music::init(const std::filesystem::path& assets) {
   preference_ = assets.parent_path()/"music_enabled.txt";
-  int saved = 1;
-  if (std::ifstream(preference_) >> saved) enabled_ = saved != 0;
+  std::ifstream settings(preference_);
+  settings >> enabled_ >> repeat_one_ >> std::quoted(start_file_);
   std::error_code ec;
   for (const auto& entry : std::filesystem::directory_iterator(assets/"music",ec)) {
     std::string ext = entry.path().extension().u8string();
@@ -18,6 +19,8 @@ void Music::init(const std::filesystem::path& assets) {
   std::sort(tracks_.begin(),tracks_.end(),[](const auto& a,const auto& b){
     return a.filename().u8string() < b.filename().u8string();
   });
+  for (size_t i=0; i<tracks_.size(); ++i)
+    if (tracks_[i].filename().u8string()==start_file_) next_=i;
   if (enabled_) play_next();
 }
 
@@ -62,6 +65,7 @@ void Music::play_next() {
       status_ = "AUDIO UNAVAILABLE";
       return;
     }
+    current_ = static_cast<int>(index);
     status_ = "TRACK " + std::to_string(index+1) + " OF " + std::to_string(tracks_.size());
     SDL_PauseAudioDevice(device_,0);
     return;
@@ -75,18 +79,39 @@ void Music::close() {
     device_ = 0;
     drmp3_uninit(&decoder_);
   }
+  current_ = -1;
   ended_ = false;
+}
+
+void Music::save() const {
+  if (!(std::ofstream(preference_) << enabled_ << ' ' << repeat_one_ << ' ' << std::quoted(start_file_) << '\n'))
+    SDL_Log("Could not save music settings");
+}
+
+void Music::select_track(int index) {
+  close();
+  next_ = index;
+  start_file_ = tracks_.at(index).filename().u8string();
+  enabled_ = true;
+  save();
+  play_next();
+}
+
+void Music::toggle_repeat() {
+  repeat_one_ = !repeat_one_;
+  save();
 }
 
 void Music::toggle() {
   enabled_ = !enabled_;
-  if (!(std::ofstream(preference_) << enabled_ << '\n')) SDL_Log("Could not save music setting");
+  save();
   if (device_) SDL_PauseAudioDevice(device_,enabled_ ? 0 : 1);
   else if (enabled_) play_next();
 }
 
 void Music::update() {
   if (enabled_ && ended_) {
+    if (repeat_one_) next_ = current_;
     close();
     play_next();
   }

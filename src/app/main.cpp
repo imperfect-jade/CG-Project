@@ -105,7 +105,12 @@ int main(int argc, char** argv) {
     if (flow.game()->last_award().is_major_reward()) rumble.pulse();
   };
   auto confirm = [&] {
-    if (state.screen == Screen::Settings && state.settings_selection == 0) { music.toggle(); return; }
+    if (state.screen == Screen::Music) {
+      if (state.music_row == 0) music.toggle();
+      else if (state.music_row == 1) music.toggle_repeat();
+      else music.select_track(state.music_row-2);
+      return;
+    }
     if (state.screen == Screen::Materials) { renderer.choose_material(); return; }
     if (state.screen != Screen::Normal) {
       const Screen before = state.screen;
@@ -136,6 +141,11 @@ int main(int argc, char** argv) {
     } else flow.back();
   };
   auto direction_key = [&](int horizontal, int vertical) {
+    if (state.screen == Screen::Music) {
+      const int rows = music.count()+2;
+      state.music_row = (state.music_row + (horizontal ? horizontal : -vertical) + rows) % rows;
+      return;
+    }
     if (state.screen == Screen::Settings) {
       const int step = horizontal ? horizontal : -vertical;
       state.apply(step < 0 ? Action::Left : Action::Right);

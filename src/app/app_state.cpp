@@ -6,11 +6,11 @@ void AppState::apply(Action action) {
     if (action == Action::Left) settings_selection = (settings_selection + 2) % 3;
     if (action == Action::Right) settings_selection = (settings_selection + 1) % 3;
     if (action == Action::Back) screen = Screen::Menu;
-    if (action == Action::Confirm && settings_selection != 0)
-      screen = settings_selection == 1 ? Screen::Materials : Screen::Controls;
+    if (action == Action::Confirm)
+      screen = settings_selection == 0 ? Screen::Music : settings_selection == 1 ? Screen::Materials : Screen::Controls;
     return;
   }
-  if (screen == Screen::Controls || screen == Screen::Materials) {
+  if (screen == Screen::Music || screen == Screen::Controls || screen == Screen::Materials) {
     if (action == Action::Back) screen = Screen::Settings;
     return;
   }
