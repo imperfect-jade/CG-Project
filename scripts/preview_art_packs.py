@@ -36,7 +36,7 @@ def ground(pattern, textures, x, z, props):
     angle+=.16*np.clip(1-radius/.86,0,1)*np.sin(3*angle+3*radius)
     sector=(angle/STEP-.5)%6
     index=np.floor(sector).astype(int)%6
-    u,v=np.floor(x*145).astype(int)%256,np.floor(z*145).astype(int)%256
+    u,v=np.floor(x*256).astype(int)%256,np.floor(z*256).astype(int)%256
     grass=textures['G'][v,u]
     surfaces={k:textures[k][v,u].copy() for k in set(pattern)}
     if 'V' in surfaces:

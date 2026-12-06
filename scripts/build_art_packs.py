@@ -4,7 +4,6 @@ import math
 from pathlib import Path
 import shutil
 
-import numpy as np
 from PIL import Image, ImageDraw
 
 import generate_cozy_sample as art
@@ -147,23 +146,7 @@ def build():
             spring['models'][slot]='models/'+name+'.obj'
     finally:
         art.PACK=COZY
-    # Periodic spring surfaces preserve the spatial scale of the autumn pack.
-    colors={'G':(168,201,147),'F':(116,157,131),'W':(119,187,197),'V':(213,191,166)}
-    yy,xx=np.mgrid[:256,:256]*math.tau/256
-    for code,entry in spring['terrain'].items():
-        original=np.asarray(Image.open(COZY/entry['texture']),float)
-        grain=original-original.mean(axis=(0,1))
-        rgb=colors[code]+grain*.72+(2*np.sin(2*xx-yy))[...,None]
-        im=Image.fromarray(rgb.clip(0,255).astype('uint8'))
-        if code in 'GF':
-            draw=ImageDraw.Draw(im)
-            rng=np.random.default_rng(18 if code=='G' else 31)
-            for x,y in rng.integers(0,256,size=(32,2)):
-                for dx in (-256,0,256):
-                    for dy in (-256,0,256):
-                        a,b=int(x+dx),int(y+dy)
-                        draw.polygon([(a-2,b),(a,b-1),(a+2,b-2),(a+1,b+1)],fill='#d4c7b5')
-        im.save(SPRING/entry['texture'])
+    art.save_textures(SPRING/'textures', spring=True)
     for root,manifest in [(COZY,autumn),(SPRING,spring)]:
         write_json(root/'manifest.json',manifest)
 
