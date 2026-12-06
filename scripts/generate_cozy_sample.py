@@ -2,46 +2,14 @@
 from pathlib import Path
 import math
 import random
-import numpy as np
-from PIL import Image, ImageDraw, ImageColor
+from PIL import ImageColor
+
+from terrain_textures import save_textures
 
 PACK = Path(__file__).resolve().parents[1] / 'assets/packs/cozy'
-SIZE = 256
 
 def textures():
-    # Smooth periodic colour fields; brush clusters wrap on the texture torus.
-    y, x = np.mgrid[:SIZE,:SIZE] * (2 * math.pi / SIZE)
-    for index, (name, base, stroke) in enumerate([
-        ('grass','#c3c580','#e0ca83'), ('forest','#9e995d','#d99855'),
-        ('water','#75b4aa','#d1dbc1'), ('village','#d6b580','#ecd29d')]):
-        rng = random.Random(140 + index)
-        variation = np.zeros_like(x)
-        for amplitude in (5, 3, 2, 1.5):
-            variation += amplitude * np.sin(rng.choice((1,2,3))*x + rng.choice((-2,1,3))*y + rng.random()*6)
-        arr = np.array(ImageColor.getrgb(base)) + variation[...,None]*[.9,.85,.45]
-        img = Image.fromarray(arr.clip(0,255).astype('uint8'))
-        draw = ImageDraw.Draw(img)
-        for _ in range(25 if name=='water' else 140):
-            cx, cy = rng.randrange(SIZE), rng.randrange(SIZE)
-            for _ in range(rng.randint(1,4)):
-                px, py = cx+rng.randint(-9,9), cy+rng.randint(-5,5)
-                length = rng.randint(6,23) if name=='water' else rng.randint(1,4)
-                ink = tuple(round(a*.55+b*.45) for a,b in zip(ImageColor.getrgb(base),ImageColor.getrgb(stroke)))
-                for ox in (-SIZE,0,SIZE):
-                    for oy in (-SIZE,0,SIZE):
-                        xx, yy = px+ox, py+oy
-                        draw.line([(xx,yy),(xx+length//2, yy-1),(xx+length,yy-1)],fill=ink)
-        if name == 'forest':
-            # Small ochre leaves fade into the soil at board scale.
-            for _ in range(22):
-                cx, cy = rng.randrange(SIZE), rng.randrange(SIZE)
-                ink = rng.choice(('#c09d61', '#c8a157', '#b5935b'))
-                for ox in (-SIZE, 0, SIZE):
-                    for oy in (-SIZE, 0, SIZE):
-                        px, py = cx+ox, cy+oy
-                        draw.polygon([(px-3,py-1),(px-1,py),(px,py-2),
-                                      (px+1,py),(px+3,py),(px,py+2)], fill=ink)
-        img.save(PACK/'textures'/f'{name}.png')
+    save_textures(PACK/'textures')
 
 class Mesh:
     def __init__(self):
