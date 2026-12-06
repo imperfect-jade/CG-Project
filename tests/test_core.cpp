@@ -53,7 +53,17 @@ int main() {
   state.apply(Action::Back);
   state.apply(Action::Right);
   state.apply(Action::Confirm);
+  assert(state.screen == Screen::Settings);
+  state.apply(Action::Right);
+  state.apply(Action::Confirm);
   assert(state.screen == Screen::Materials);
+  state.apply(Action::Back);
+  assert(state.screen == Screen::Settings && state.settings_selection==1);
+  state.apply(Action::Right);
+  state.apply(Action::Confirm);
+  assert(state.screen == Screen::Controls);
+  state.apply(Action::Back);
+  assert(state.screen == Screen::Settings);
   state.apply(Action::Back);
   state.apply(Action::Right);
   state.apply(Action::Confirm);

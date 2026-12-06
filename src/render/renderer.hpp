@@ -11,11 +11,13 @@
 #include <array>
 #include <string>
 
+class Music;
+
 class Renderer {
  public:
   bool init(const Mesh& mesh, const std::string& asset_dir, std::string& error);
   void draw(const AppState& state, const NormalFlow& flow, const Camera& camera,
-            int width, int height, float award_time);
+            int width, int height, float award_time, const Music& music);
   void shutdown();
   void enter_materials() { selected_pack_ = active_pack_; }
   void move_material(int step);
@@ -23,7 +25,8 @@ class Renderer {
 
  private:
   bool activate_pack(int index, std::string& error);
-  void draw_materials(int width, int height);
+  void draw_settings(const AppState& state, const Music& music, int width, int height);
+  void material_panel(TerrainMesh& panel, TerrainMesh& swatches, float aspect);
   std::vector<ArtPack> packs_;
   int selected_pack_ = 0, active_pack_ = -1;
   std::filesystem::path preference_;

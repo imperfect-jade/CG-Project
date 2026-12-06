@@ -1,4 +1,5 @@
 #include "app_state.hpp"
+#include "audio/music.hpp"
 #include "normal_flow.hpp"
 #include "hold_motion.hpp"
 #include "reward_rumble.hpp"
@@ -79,6 +80,8 @@ int main(int argc, char** argv) {
   // TRIMUI's mali SDL reports its physical A/B and X/Y in opposite order.
   const bool trimui_buttons = std::strcmp(SDL_GetCurrentVideoDriver(), "mali") == 0;
   RewardRumble rumble(trimui_buttons, controller);
+  Music music;
+  music.init(std::filesystem::u8path(assets));
   AppState state;
   NormalFlow flow;
   Camera camera;
@@ -102,6 +105,7 @@ int main(int argc, char** argv) {
     if (flow.game()->last_award().is_major_reward()) rumble.pulse();
   };
   auto confirm = [&] {
+    if (state.screen == Screen::Settings && state.settings_selection == 0) { music.toggle(); return; }
     if (state.screen == Screen::Materials) { renderer.choose_material(); return; }
     if (state.screen != Screen::Normal) {
       const Screen before = state.screen;
@@ -132,6 +136,11 @@ int main(int argc, char** argv) {
     } else flow.back();
   };
   auto direction_key = [&](int horizontal, int vertical) {
+    if (state.screen == Screen::Settings) {
+      const int step = horizontal ? horizontal : -vertical;
+      state.apply(step < 0 ? Action::Left : Action::Right);
+      return;
+    }
     if (state.screen == Screen::Materials) { renderer.move_material(horizontal ? horizontal : -vertical); return; }
     if (state.screen != Screen::Normal) {
       if (horizontal) state.apply(horizontal < 0 ? Action::Left : Action::Right);
@@ -158,6 +167,7 @@ int main(int argc, char** argv) {
   int frames = 0, result = 0;
   while (state.screen != Screen::Quit) {
     rumble.update();
+    music.update();
     SDL_Event event;
     while (SDL_PollEvent(&event)) {
       if (event.type == SDL_QUIT) state.screen = Screen::Quit;
@@ -246,7 +256,7 @@ int main(int argc, char** argv) {
     }
     int width, height;
     SDL_GL_GetDrawableSize(window, &width, &height);
-    renderer.draw(state, flow, camera, width, height, award_time);
+    renderer.draw(state, flow, camera, width, height, award_time, music);
     if (smoke && get_error && get_error() != GL_NO_ERROR) {
       std::cerr << "GLES draw error\n"; result = 1; state.screen = Screen::Quit;
     }
@@ -261,6 +271,7 @@ int main(int argc, char** argv) {
       if (frames >= 10) state.screen = Screen::Quit;
     }
   }
+  music.close();
   rumble.stop();
   if (controller) SDL_GameControllerClose(controller);
   renderer.shutdown();

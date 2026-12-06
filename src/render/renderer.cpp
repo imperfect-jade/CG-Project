@@ -1,4 +1,5 @@
 #include "renderer.hpp"
+#include "audio/music.hpp"
 #include "bitmap_font.hpp"
 #include "pack_glyphs.hpp"
 #include "scene/decoration.hpp"
@@ -288,7 +289,7 @@ bool Renderer::init(const Mesh& mesh, const std::string& asset_dir, std::string&
   rotation_location_ = gl_.get_uniform(program_, "u_rotation");
   Mesh combined = mesh;
   index_count_ = static_cast<GLsizei>(mesh.indices.size());
-  const char* labels[] = {"NORMAL", "CREATIVE", "MATERIALS", "EXIT", "A ENTER B BACK", "B BACK"};
+  const char* labels[] = {"NORMAL", "CREATIVE", "SETTINGS", "EXIT", "A ENTER B BACK", "B BACK"};
   for (int i = 0; i < 6; ++i) {
     label_start_[i] = static_cast<GLsizei>(combined.indices.size());
     append_label(combined, labels[i], i < 4 ? (i-1.5f)*.46f : 0.f, i < 4 ? -.59f : -.84f, i < 4 ? .0078f : .010f);
@@ -441,7 +442,7 @@ void pack_name(TerrainMesh& mesh, const ArtPack& pack, float x, float y, Color c
 }
 }
 
-void Renderer::draw_materials(int width, int height) {
+void Renderer::draw_settings(const AppState& state, const Music& music, int width, int height) {
   if (width<=0 || height<=0) return;
   const float aspect = static_cast<float>(width)/height;
   gl_.viewport(0,0,width,height);
@@ -458,6 +459,46 @@ void Renderer::draw_materials(int width, int height) {
   gl_.uniform1(terrain_unlit_,1);
   TerrainMesh panel;
   rounded_panel(panel,-.76f,-.76f,1.52f,1.52f,.06f,aspect,parchment);
+  TerrainMesh swatches;
+  if (state.screen == Screen::Materials) {
+    material_panel(panel,swatches,aspect);
+  } else if (state.screen == Screen::Controls) {
+    append_text(panel,"CONTROLS",-.63f,.55f,.009f,ink);
+    const char* bindings[][2] = {
+      {"LEFT STICK","PAN CAMERA"},{"RIGHT STICK","MOVE TILE"},{"UP DOWN","ZOOM"},
+      {"LEFT RIGHT","ORBIT CAMERA"},{"L1 R1","ROTATE TILE"},{"A","PLACE TILE"},
+      {"Y","MARK QUESTS"},{"B","PAUSE"}
+    };
+    for (int i=0; i<8; ++i) {
+      const float y=.34f-.12f*i;
+      append_text(panel,bindings[i][0],-.60f,y,.0065f,pine);
+      append_text(panel,bindings[i][1],.02f,y,.0065f,ink);
+    }
+    append_text(panel,"B BACK",-.60f,-.65f,.0055f,ink);
+  } else {
+    append_text(panel,"SETTINGS",-.63f,.55f,.009f,ink);
+    const char* labels[]={"MUSIC","MATERIALS","CONTROLS"};
+    for (int i=0; i<3; ++i) {
+      const float y=.29f-.19f*i;
+      const bool selected=state.settings_selection==i;
+      if (selected) rounded_panel(panel,-.65f,y-.035f,1.30f,.14f,.035f,aspect,pine);
+      const Color color=selected?parchment:ink;
+      append_text(panel,labels[i],-.58f,y,.008f,color);
+      if (i==0) append_text(panel,music.enabled()?"ON":"OFF",.40f,y,.008f,color);
+    }
+    if (music.enabled()) append_text(panel,music.status(),-.60f,-.36f,.0065f,ink);
+    append_text(panel,state.settings_selection==0?"A TOGGLE    B BACK":"A OPEN    B BACK",-.60f,-.65f,.0055f,ink);
+  }
+  upload(hud_gpu_,panel);
+  draw_mesh(hud_gpu_,false);
+  if (!swatches.vertices.empty()) {
+    upload(hud_gpu_,swatches);
+    draw_mesh(hud_gpu_,true);
+  }
+  gl_.enable(GL_DEPTH_TEST);
+}
+
+void Renderer::material_panel(TerrainMesh& panel, TerrainMesh& swatches, float aspect) {
   append_text(panel,"MATERIAL PACKS",-.63f,.55f,.009f,ink);
   const int first = std::max(0,selected_pack_-2);
   for (int i=first; i<std::min(first+3,static_cast<int>(packs_.size())); ++i) {
@@ -471,7 +512,6 @@ void Renderer::draw_materials(int width, int height) {
   }
   append_text(panel,"ACTIVE SURFACES",-.61f,-.20f,.0055f,ink);
   const char* labels[]={"GRASS","FOREST","WATER","VILLAGE"};
-  TerrainMesh swatches;
   for (int i=0;i<4;++i) {
     const float x=-.60f+.31f*i;
     const auto base=static_cast<unsigned short>(swatches.vertices.size());
@@ -486,11 +526,7 @@ void Renderer::draw_materials(int width, int height) {
   std::string note=pack_message_.empty()?"A APPLY    B BACK":pack_message_;
   for (char& ch:note) ch=static_cast<char>(std::toupper(static_cast<unsigned char>(ch)));
   append_text(panel,note.substr(0,38),-.60f,-.65f,.005f,ink);
-  upload(hud_gpu_,panel);
-  draw_mesh(hud_gpu_,false);
-  upload(hud_gpu_,swatches);
-  draw_mesh(hud_gpu_,true);
-  gl_.enable(GL_DEPTH_TEST);
+
 }
 
 void Renderer::move_material(int step) {
@@ -508,8 +544,11 @@ void Renderer::choose_material() {
 }
 
 void Renderer::draw(const AppState& state, const NormalFlow& flow, const Camera& camera,
-                    int width, int height, float award_time) {
-  if (state.screen == Screen::Materials) { draw_materials(width,height); return; }
+                    int width, int height, float award_time, const Music& music) {
+  if (state.screen == Screen::Settings || state.screen == Screen::Controls || state.screen == Screen::Materials) {
+    draw_settings(state,music,width,height);
+    return;
+  }
   if (state.screen == Screen::Normal) { draw_normal(flow, camera, width, height, award_time); return; }
   if (width <= 0 || height <= 0) return;
   gl_.viewport(0, 0, width, height);
