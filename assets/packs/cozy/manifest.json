@@ -72,5 +72,8 @@
     "score.critical": "ui/score.critical.png",
     "reward.milestone": "ui/reward.milestone.png",
     "reward.quest": "ui/reward.quest.png"
+  },
+  "backgrounds": {
+    "board": "backgrounds/board.png"
   }
 }

@@ -78,8 +78,9 @@ def ground(pattern, textures, x, z, props):
     return Image.fromarray(rgb.clip(0,255).astype('uint8'))
 
 
-def tile(pattern, textures, props, models):
-    bg=Image.new('RGB',(W,H),PAPER)
+def tile(pattern, textures, props, models, bg=None):
+    if bg is None:
+        bg=Image.new('RGB',(W,H),PAPER)
     mask=Image.new('L',bg.size)
     ImageDraw.Draw(mask).polygon([project(x,0,z) for x,z in RING],fill=255)
     shadow=Image.new('L',bg.size)
@@ -103,6 +104,7 @@ def main():
     OUT.mkdir(parents=True,exist_ok=True)
     layouts=json.loads(LAYOUT.read_text(encoding='utf8'))['templates']
     comparison=Image.new('RGB',(4*W,2*(H+36)),PAPER)
+    backdrops=Image.new('RGB',(1024,384))
     icons=Image.new('RGB',(6*174,6*105+62),PAPER)
     idraw=ImageDraw.Draw(icons)
     idraw.text((20,12),'Autumn & spring   /   interface symbols',font=font(25),fill=INK)
@@ -111,6 +113,11 @@ def main():
         manifest=json.loads((root/'manifest.json').read_text(encoding='utf8'))
         textures={k:np.asarray(Image.open(root/v['texture']),float) for k,v in manifest['terrain'].items()}
         models={k:load_obj(root/v) for k,v in manifest['models'].items()}
+        backdrop=Image.open(root/manifest['backgrounds']['board']).convert('RGB').resize((512,384),Image.Resampling.LANCZOS)
+        left,top=(512-W)//2,(384-H)//2
+        panel=backdrop.crop((left,top,left+W,top+H))
+        backdrop.paste(tile('GGFFVV',textures,layouts['GGFFVV'],models,panel),(left,top))
+        backdrops.paste(backdrop,(512*theme_idx,0))
         sheet=Image.new('RGB',(4*W,3*(H+31)+60),PAPER)
         draw=ImageDraw.Draw(sheet)
         draw.text((24,12),title+'   /   twelve tile studies',fill=INK,font=font(27))
@@ -129,6 +136,7 @@ def main():
             icon=Image.open(root/path).convert('RGBA')
             icons.paste(icon,(x+55,y),icon)
             idraw.text((x+87,y+66),slot,anchor='mt',font=font(15),fill=INK)
+    backdrops.save(OUT/'board_backdrops.png')
     comparison.save(OUT/'seasons.png')
     icons.save(OUT/'symbols.png')
 
