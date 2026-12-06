@@ -5,7 +5,6 @@
 #include <algorithm>
 
 namespace {
-constexpr std::array<HexCoord, 6> neighbors{{{0, 1}, {-1, 1}, {-1, 0}, {0, -1}, {1, -1}, {1, 0}}};
 constexpr std::array<std::array<char, 6>, 12> templates{{
     {{'G','G','G','G','G','G'}}, {{'F','F','F','F','F','F'}},
     {{'W','W','W','W','W','W'}}, {{'V','V','V','V','V','V'}},
@@ -124,8 +123,14 @@ void GameSession::new_game(std::uint32_t seed) {
 }
 
 void GameSession::move_cursor(int direction) {
-  cursor_.q += neighbors[direction].q;
-  cursor_.r += neighbors[direction].r;
+  const HexCoord step = hex_neighbors[direction];
+  const HexCoord next{cursor_.q + step.q, cursor_.r + step.r};
+  for (const auto& placed : board_) {
+    if (within_board_margin(next.q-placed.coord.q, next.r-placed.coord.r)) {
+      cursor_ = next;
+      return;
+    }
+  }
 }
 
 void GameSession::rotate(int steps) {
@@ -136,7 +141,7 @@ bool GameSession::can_place_at(HexCoord coord) const {
   for (const PlacedTile& placed : board_)
     if (placed.coord == coord) return false;
   for (const PlacedTile& placed : board_)
-    for (HexCoord neighbor : neighbors)
+    for (HexCoord neighbor : hex_neighbors)
       if (HexCoord{placed.coord.q + neighbor.q, placed.coord.r + neighbor.r} == coord)
         return true;
   return false;
@@ -194,8 +199,8 @@ bool GameSession::place() {
   next_ = stock_ > 0 ? std::optional<Tile>(draw_tile()) : std::nullopt;
   if (current_) {
     for (int direction : {5, 0, 1, 2, 3, 4}) {
-      const HexCoord candidate{placed_at.q + neighbors[direction].q,
-                               placed_at.r + neighbors[direction].r};
+      const HexCoord candidate{placed_at.q + hex_neighbors[direction].q,
+                               placed_at.r + hex_neighbors[direction].r};
       if (can_place_at(candidate)) { cursor_ = candidate; break; }
     }
   }

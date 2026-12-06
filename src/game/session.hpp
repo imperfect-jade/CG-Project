@@ -1,5 +1,6 @@
 #pragma once
 
+#include "hex_grid.hpp"
 #include <array>
 #include <cstdint>
 #include <optional>
@@ -16,12 +17,6 @@ struct Quest {
   int target = 4;
   QuestStatus status = QuestStatus::Active;
   bool flag = false;
-};
-
-struct HexCoord {
-  int q = 0;
-  int r = 0;
-  bool operator==(const HexCoord& other) const { return q == other.q && r == other.r; }
 };
 
 struct Tile {

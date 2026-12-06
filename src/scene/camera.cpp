@@ -1,4 +1,6 @@
 #include "camera.hpp"
+#include "game/session.hpp"
+#include <limits>
 
 #include <algorithm>
 #include <cmath>
@@ -7,12 +9,42 @@ namespace {
 constexpr float elevation = 0.60f;
 }
 
-void Camera::pan(float right, float forward, float seconds) {
+void Camera::pan(float right, float forward, float seconds, const std::vector<PlacedTile>& board) {
+  if (right == 0 && forward == 0) return;
   constexpr float speed = 3.0f;
   const float s = std::sin(azimuth);
   const float c = std::cos(azimuth);
-  target[0] += (right * c - forward * s) * speed * seconds;
-  target[2] += (-right * s - forward * c) * speed * seconds;
+  const float x = target[0] + (right*c - forward*s)*speed*seconds;
+  const float z = target[2] + (-right*s - forward*c)*speed*seconds;
+  constexpr float spacing = 1.7320508f;
+  const float r = z/1.5f, q = x/spacing - .5f*r;
+  for (const auto& placed : board) {
+    if (within_board_margin(q-placed.coord.q,r-placed.coord.r)) {
+      target[0]=x;
+      target[2]=z;
+      return;
+    }
+  }
+
+  // Outside the union: project onto its nearest edge in world space to slide along it.
+  float nearest = std::numeric_limits<float>::max();
+  for (const auto& placed : board) {
+    const float cx=spacing*(placed.coord.q+.5f*placed.coord.r), cz=1.5f*placed.coord.r;
+    for (int i=0;i<6;++i) {
+      const auto a=hex_neighbors[i], b=hex_neighbors[(i+1)%6];
+      const float ax=cx+spacing*board_margin*(a.q+.5f*a.r), az=cz+1.5f*board_margin*a.r;
+      const float dx=spacing*board_margin*((b.q-a.q)+.5f*(b.r-a.r));
+      const float dz=1.5f*board_margin*(b.r-a.r);
+      const float t=std::clamp(((x-ax)*dx+(z-az)*dz)/(dx*dx+dz*dz),0.f,1.f);
+      const float px=ax+t*dx, pz=az+t*dz;
+      const float squared=(x-px)*(x-px)+(z-pz)*(z-pz);
+      if (squared < nearest) {
+        nearest=squared;
+        target[0]=px;
+        target[2]=pz;
+      }
+    }
+  }
 }
 
 void Camera::orbit(float radians) { azimuth += radians; }

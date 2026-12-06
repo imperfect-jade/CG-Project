@@ -17,14 +17,13 @@
 
 namespace {
 int stick_direction(float sx, float sy, float azimuth) {
-  constexpr std::array<HexCoord, 6> neighbors{{{0, 1}, {-1, 1}, {-1, 0}, {0, -1}, {1, -1}, {1, 0}}};
   const float c = std::cos(azimuth), s = std::sin(azimuth);
   const float dx = sx * c - sy * s, dz = -sx * s - sy * c;
   float best = -2.0f;
   int direction = 0;
   for (int i = 0; i < 6; ++i) {
-    const float x = 1.7320508f * (neighbors[i].q + neighbors[i].r * 0.5f);
-    const float z = 1.5f * neighbors[i].r;
+    const float x = 1.7320508f * (hex_neighbors[i].q + hex_neighbors[i].r * 0.5f);
+    const float z = 1.5f * hex_neighbors[i].r;
     const float dot = (x * dx + z * dz) / std::sqrt(x * x + z * z);
     if (dot > best) { best = dot; direction = i; }
   }
@@ -254,7 +253,7 @@ int main(int argc, char** argv) {
       }
       const float pan_length = std::sqrt(right * right + forward * forward);
       if (pan_length > 1.0f) { right /= pan_length; forward /= pan_length; }
-      camera.pan(right, forward, seconds);
+      camera.pan(right, forward, seconds, flow.game()->board());
       if (cursor_x * cursor_x + cursor_y * cursor_y > 0.20f) {
         cursor_repeat -= seconds;
         if (!cursor_held || cursor_repeat <= 0.0f) {
