@@ -509,7 +509,7 @@ void Renderer::draw_settings(const AppState& state, const Music& music, int widt
   } else if (state.screen == Screen::Controls) {
     append_text(panel,"CONTROLS",-.63f,.55f,.009f,ink);
     const char* bindings[][2] = {
-      {"LEFT STICK","PAN CAMERA"},{"RIGHT STICK","MOVE TILE"},{"UP DOWN","ZOOM"},
+      {"LEFT STICK","MOVE TILE"},{"RIGHT STICK","PAN CAMERA"},{"UP DOWN","ZOOM"},
       {"LEFT RIGHT","ORBIT CAMERA"},{"L1 R1","ROTATE TILE"},{"A","PLACE TILE"},
       {"Y","MARK QUESTS"},{"B","PAUSE"}
     };

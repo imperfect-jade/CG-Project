@@ -246,10 +246,10 @@ int main(int argc, char** argv) {
         const float ly = SDL_GameControllerGetAxis(controller, SDL_CONTROLLER_AXIS_LEFTY) / 32767.0f;
         const float rx = SDL_GameControllerGetAxis(controller, SDL_CONTROLLER_AXIS_RIGHTX) / 32767.0f;
         const float ry = SDL_GameControllerGetAxis(controller, SDL_CONTROLLER_AXIS_RIGHTY) / 32767.0f;
-        right += std::fabs(lx) >= 0.20f ? lx : 0.0f;
-        forward -= std::fabs(ly) >= 0.20f ? ly : 0.0f;
-        cursor_x += std::fabs(rx) >= 0.35f ? rx : 0.0f;
-        cursor_y -= std::fabs(ry) >= 0.35f ? ry : 0.0f;
+        right += std::fabs(rx) >= 0.20f ? rx : 0.0f;
+        forward -= std::fabs(ry) >= 0.20f ? ry : 0.0f;
+        cursor_x += std::fabs(lx) >= 0.35f ? lx : 0.0f;
+        cursor_y -= std::fabs(ly) >= 0.35f ? ly : 0.0f;
       }
       const float pan_length = std::sqrt(right * right + forward * forward);
       if (pan_length > 1.0f) { right /= pan_length; forward /= pan_length; }
