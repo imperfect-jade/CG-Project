@@ -770,12 +770,7 @@ void Renderer::draw_normal(const NormalFlow& flow, const Camera& camera, int wid
   }
 
   TerrainMesh hud;
-  const std::array<float, 3> white{0.92f, 0.94f, 0.89f};
-  const std::array<float, 3> gold{1.0f, 0.81f, 0.38f};
-  const float px = 0.010f;
-  auto line = [&](const std::string& text, float x, float y, bool selected = false) {
-    append_text(hud, text, x, y, px, selected ? gold : white);
-  };
+  const Color gold{1.0f, 0.81f, 0.38f};
   TerrainMesh award;
   if (flow.page() == NormalPage::Playing) {
     for (std::size_t i = 0; i <= game->board().size(); ++i) {
@@ -800,36 +795,45 @@ void Renderer::draw_normal(const NormalFlow& flow, const Camera& camera, int wid
 
   const bool paused = flow.page() == NormalPage::Paused;
   const bool finished = flow.page() == NormalPage::Finished;
-  if (paused || finished) {
+  if (flow.page() != NormalPage::Playing) {
     const float bottom = finished ? -.56f : -.42f;
     rounded_panel(hud,-.48f,bottom,.96f,.45f-bottom,.055f,aspect,parchment);
   }
+  auto centered_text = [&](const std::string& label, float y, float pixel, Color color) {
+    append_text(hud,label,-.5f*(6*label.size()-1)*pixel,y,pixel,color);
+  };
   auto dialog_button = [&](const std::string& label, float y, bool selected) {
     if (selected) rounded_panel(hud,-.33f,y-.03f,.66f,.12f,.04f,aspect,pine);
-    constexpr float pixel = .0077f;
-    append_text(hud,label,-3.f*pixel*label.size(),y,pixel,selected ? parchment : ink);
+    centered_text(label,y,.0077f,selected ? parchment : ink);
   };
   if (flow.page() == NormalPage::Entry) {
-    line("NORMAL", -0.42f, 0.44f, true);
-    int row = 0;
-    if (game) {
-      line("CONTINUE", -0.42f, 0.15f, flow.entry_selection() == row);
-      ++row;
-    }
-    line("NEW RANDOM", -0.42f, 0.15f - row * 0.16f, flow.entry_selection() == row);
-    ++row;
-    line("ENTER SEED", -0.42f, 0.15f - row * 0.16f, flow.entry_selection() == row);
-    line("A SELECT B BACK", -0.42f, -0.66f);
+    centered_text("NORMAL",.28f,.009f,ink);
+    const int first_new = game ? 1 : 0;
+    const float first_y = game ? .105f : .055f;
+    if (game) dialog_button("CONTINUE",first_y,flow.entry_selection()==0);
+    dialog_button("NEW RANDOM",first_y-.15f*first_new,flow.entry_selection()==first_new);
+    dialog_button("ENTER SEED",first_y-.15f*(first_new+1),flow.entry_selection()==first_new+1);
+    centered_text("A SELECT    B BACK",-.34f,.0056f,ink);
   } else if (flow.page() == NormalPage::SeedEntry) {
-    line("ENTER SEED", -0.42f, 0.42f, true);
-    line(flow.seed_text(), -0.42f, 0.12f);
-    append_box(hud, -0.42f + flow.seed_digit_index() * 6 * px, 0.07f, 5 * px, 0.012f, gold);
-    line("LEFT RIGHT DIGIT", -0.42f, -0.25f);
-    line("UP DOWN CHANGE", -0.42f, -0.39f);
-    line("A START B BACK", -0.42f, -0.63f);
+    centered_text("ENTER SEED",.28f,.009f,ink);
+    const std::string digits = flow.seed_text();
+    constexpr float step = .092f;
+    for (int i=0; i<8; ++i) {
+      const float x = (i-3.5f)*step;
+      const bool active = i==flow.seed_digit_index();
+      rounded_panel(hud,x-.041f,-.035f,.082f,.16f,.018f,aspect,
+                    active ? pine : Color{.88f,.83f,.70f});
+      append_text(hud,digits.substr(i,1),x-.025f,.010f,.010f,active ? parchment : ink);
+    }
+    centered_text("LEFT RIGHT  SELECT DIGIT",-.15f,.0053f,ink);
+    centered_text("UP DOWN  CHANGE VALUE",-.225f,.0053f,ink);
+    centered_text("A START    B BACK",-.34f,.0056f,ink);
   } else if (flow.page() == NormalPage::ConfirmNew) {
-    line("REPLACE GAME", -0.45f, 0.20f, true);
-    line("A YES B BACK", -0.45f, -0.16f);
+    centered_text("REPLACE GAME",.28f,.009f,ink);
+    centered_text("STARTING A NEW GAME",.105f,.0062f,ink);
+    centered_text("REPLACES THIS RUN",.02f,.0062f,ink);
+    dialog_button("A REPLACE",-.16f,true);
+    centered_text("B BACK",-.34f,.0056f,ink);
   } else if (flow.page() == NormalPage::Playing) {
     const std::string total = std::to_string(game->score());
     const float scoreWidth = .14f + .05f * total.size();
