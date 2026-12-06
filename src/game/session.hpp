@@ -43,6 +43,7 @@ struct TurnAward {
   int bonus_tiles = 0;
   int growth_points = 0;
   int milestone_tiles = 0;
+  bool is_major_reward() const { return compact_points > 0 || milestone_tiles > 0 || task_points > 0; }
   int total_points() const { return edge_points + compact_points + growth_points + task_points; }
 };
 

@@ -2,6 +2,14 @@
 #include <cassert>
 
 int main() {
+  TurnAward award{};
+  award.edge_points = award.growth_points = 20;
+  assert(!award.is_major_reward());
+  for (int TurnAward::*field : {&TurnAward::compact_points, &TurnAward::milestone_tiles, &TurnAward::task_points}) {
+    award.*field = 1;
+    assert(award.is_major_reward());
+    award.*field = 0;
+  }
   GameSession game;
   game.new_game(12345678);
   assert(game.seed()==12345678&&game.board().size()==1);

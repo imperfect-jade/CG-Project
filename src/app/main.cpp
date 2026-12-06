@@ -1,6 +1,7 @@
 #include "app_state.hpp"
 #include "normal_flow.hpp"
 #include "hold_motion.hpp"
+#include "reward_rumble.hpp"
 #include "render/renderer.hpp"
 #include "scene/hex_mesh.hpp"
 #include "scene/camera.hpp"
@@ -77,6 +78,7 @@ int main(int argc, char** argv) {
     if (SDL_IsGameController(i)) { controller = SDL_GameControllerOpen(i); break; }
   // TRIMUI's mali SDL reports its physical A/B and X/Y in opposite order.
   const bool trimui_buttons = std::strcmp(SDL_GetCurrentVideoDriver(), "mali") == 0;
+  RewardRumble rumble(trimui_buttons, controller);
   AppState state;
   NormalFlow flow;
   Camera camera;
@@ -93,6 +95,11 @@ int main(int argc, char** argv) {
     else flow.back();
     camera_holds = {};
     cursor_held = false;
+  };
+  auto place = [&] {
+    if (!flow.place()) return;
+    award_time = 1.0f;
+    if (flow.game()->last_award().is_major_reward()) rumble.pulse();
   };
   auto confirm = [&] {
     if (state.screen == Screen::Materials) { renderer.choose_material(); return; }
@@ -118,7 +125,7 @@ int main(int argc, char** argv) {
       flow.confirm_new();
       camera = {};
     } else if (flow.page() == NormalPage::Playing) {
-      if (flow.place()) award_time = 1.0f;
+      place();
     }
     else if (flow.page() == NormalPage::Paused) {
       if (flow.pause_confirm()) state.apply(Action::Back);
@@ -150,6 +157,7 @@ int main(int argc, char** argv) {
   Uint32 last_tick = SDL_GetTicks();
   int frames = 0, result = 0;
   while (state.screen != Screen::Quit) {
+    rumble.update();
     SDL_Event event;
     while (SDL_PollEvent(&event)) {
       if (event.type == SDL_QUIT) state.screen = Screen::Quit;
@@ -247,12 +255,13 @@ int main(int argc, char** argv) {
       ++frames;
       if (frames == 1) confirm();
       if (frames == 2) flow.entry_confirm(12345678);
-      if (frames >= 3 && frames <= 6 && flow.place()) award_time = 1.0f;
+      if (frames >= 3 && frames <= 6) place();
       if (frames == 8) back();
       if (frames == 9) { flow.pause_move(1); if (flow.pause_confirm()) state.apply(Action::Back); }
       if (frames >= 10) state.screen = Screen::Quit;
     }
   }
+  rumble.stop();
   if (controller) SDL_GameControllerClose(controller);
   renderer.shutdown();
   SDL_GL_DeleteContext(context);

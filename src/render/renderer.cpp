@@ -880,7 +880,7 @@ void Renderer::draw_normal(const NormalFlow& flow, const Camera& camera, int wid
       const bool perfect = last.compact_points > 0;
       const bool milestone = last.milestone_tiles > 0;
       y += .10f + .15f*(1.f-award_time);
-      if (perfect || milestone || last.task_points > 0) {
+      if (last.is_major_reward()) {
         std::string caption = perfect ? "PERFECT" : milestone ? "MILESTONE" : "QUEST";
         if (milestone) caption += "  +" + std::to_string(last.milestone_tiles) + " TILES";
         const float age = 1.f - award_time;
