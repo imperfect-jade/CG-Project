@@ -1,5 +1,6 @@
 #include "assets/art_pack.hpp"
 #include "scene/decoration.hpp"
+#include "game/tile_templates.hpp"
 #include <cmath>
 #include <algorithm>
 #include <cassert>
@@ -28,11 +29,9 @@ int main(int argc, char** argv) {
   const auto bare = read_art_pack(packs.parent_path().parent_path()/"tests"/"fixtures"/"test_placeholder");
   assert(bare.error.empty() && bare.models.empty());
   const auto fallback = build_decorations(layout,bare,catalog[0]);
-  assert(autumn.size()==12 && spring.size()==12);
-  for (const std::string pattern : {"GGGGGG","FFFFFF","WWWWWW","VVVVVV","GGGFFF","GGGWWW",
-                                    "GGGVVV","FFFWWW","FFFVVV","WWWVVV","GGFFVV","GGWWVV"}) {
-    std::array<char,6> key;
-    std::copy(pattern.begin(),pattern.end(),key.begin());
+  assert(autumn.size()==tile_templates.size() && spring.size()==tile_templates.size());
+  for (const TileTemplate& tile : tile_templates) {
+    const auto& key = tile.edges;
     const auto& mesh = autumn.at(key);
     assert(!mesh.empty() && mesh.size()%3==0 && !spring.at(key).empty());
     assert(mesh.size()==fallback.at(key).size());

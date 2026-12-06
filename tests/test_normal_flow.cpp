@@ -58,21 +58,15 @@ int main() {
   flow.confirm_new();
   assert(flow.game()->seed() == 42 && flow.game()->remaining() == 20);
 
-  bool continued_after_reward = false;
-  for (std::uint32_t seed = 0; seed < 300 && !continued_after_reward; ++seed) {
-    NormalFlow rewarded;
-    rewarded.enter();
-    rewarded.entry_confirm(seed);
-    while (rewarded.page() == NormalPage::Playing) {
-      const int before = rewarded.game()->remaining();
-      assert(rewarded.place());
-      if (before == 1 && (rewarded.game()->last_award().bonus_tiles +
-                          rewarded.game()->last_award().milestone_tiles) > 0) {
-        assert(rewarded.page() == NormalPage::Playing);
-        continued_after_reward = true;
-        break;
-      }
-    }
-  }
-  assert(continued_after_reward);
+  // In rule v4 this seed earns more tiles on the final placement in a straight line.
+  NormalFlow rewarded;
+  rewarded.enter();
+  rewarded.entry_confirm(792);
+  do {
+    assert(rewarded.place());
+  } while (rewarded.game()->remaining() > 1);
+  assert(rewarded.game()->remaining() == 1 && rewarded.place());
+  const auto& award = rewarded.game()->last_award();
+  assert(award.bonus_tiles + award.milestone_tiles > 0);
+  assert(rewarded.page() == NormalPage::Playing && rewarded.place());
 }

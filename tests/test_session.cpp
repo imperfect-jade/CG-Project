@@ -1,7 +1,18 @@
 #include "game/session.hpp"
 #include <cassert>
+#include <string_view>
 
 int main() {
+  // Rule v4 opening draws, also usable for checking the art on either platform.
+  GameSession opening;
+  struct Opening { unsigned seed; std::string_view edges; };
+  for (const Opening sample : {Opening{44, "WWGGGG"}, {27, "WWWWGG"}, {8, "FFGGGG"},
+                               {19, "VGGGGG"}, {112, "FFFVVG"}, {3, "WWWVVF"}}) {
+    opening.new_game(sample.seed);
+    const auto& edges = opening.current()->edges;
+    assert(std::string_view(edges.data(), edges.size()) == sample.edges);
+  }
+
   // Two rings may be explored, but only the first is placeable.
   GameSession edge;
   for (int d=0; d<6; ++d) {

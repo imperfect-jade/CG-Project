@@ -1,20 +1,10 @@
 #include "session.hpp"
 #include "rules.hpp"
 
-#include <array>
-#include <algorithm>
+#include "tile_templates.hpp"
 
-namespace {
-constexpr std::array<std::array<char, 6>, 12> templates{{
-    {{'G','G','G','G','G','G'}}, {{'F','F','F','F','F','F'}},
-    {{'W','W','W','W','W','W'}}, {{'V','V','V','V','V','V'}},
-    {{'G','G','G','F','F','F'}}, {{'G','G','G','W','W','W'}},
-    {{'G','G','G','V','V','V'}}, {{'F','F','F','W','W','W'}},
-    {{'F','F','F','V','V','V'}}, {{'W','W','W','V','V','V'}},
-    {{'G','G','F','F','V','V'}}, {{'G','G','W','W','V','V'}}
-}};
-constexpr std::array<int, 12> weights{{10, 6, 6, 6, 12, 12, 12, 8, 8, 8, 6, 6}};
-}
+#include <algorithm>
+#include <string>
 
 std::uint64_t GameSession::next_random() {
   std::uint64_t z = (rng_state_ += 0x9e3779b97f4a7c15ULL);
@@ -31,24 +21,19 @@ int GameSession::roll(int bound) {
   return static_cast<int>(random % range);
 }
 
-int GameSession::weighted_template(char required) {
+int GameSession::weighted_template(std::string_view required) {
+  std::array<int, tile_templates.size()> cumulative{};
   int total = 0;
-  for (int i = 0; i < static_cast<int>(templates.size()); ++i) {
-    bool contains = required == '\0';
-    for (char edge : templates[i])
-      if (edge == required) contains = true;
-    if (contains) total += weights[i];
+  for (std::size_t i = 0; i < tile_templates.size(); ++i) {
+    const TileTemplate& tile = tile_templates[i];
+    const std::string_view edges(tile.edges.data(), tile.edges.size());
+    if (required.find_first_not_of(edges) == std::string_view::npos)
+      total += tile.weight;
+    cumulative[i] = total;
   }
   const int choice = roll(total);
-  int cumulative = 0;
-  for (int i = 0; i < static_cast<int>(templates.size()) - 1; ++i) {
-    bool contains = required == '\0';
-    for (char edge : templates[i])
-      if (edge == required) contains = true;
-    if (contains) cumulative += weights[i];
-    if (choice < cumulative) return i;
-  }
-  return static_cast<int>(templates.size()) - 1;
+  return static_cast<int>(std::upper_bound(cumulative.begin(), cumulative.end(), choice)
+                          - cumulative.begin());
 }
 
 int GameSession::active_quest_count() const {
@@ -60,24 +45,16 @@ int GameSession::active_quest_count() const {
   return count;
 }
 
-int GameSession::shared_reserve_template() const {
-  bool forest = false, water = false, village = false;
+int GameSession::shared_reserve_template() {
+  std::string targets;
   auto include = [&](const Quest& quest) {
-    if (quest.status != QuestStatus::Active) return;
-    forest |= quest.terrain == 'F';
-    water |= quest.terrain == 'W';
-    village |= quest.terrain == 'V';
+    if (quest.status == QuestStatus::Active) targets.push_back(quest.terrain);
   };
   for (const PlacedTile& placed : board_)
     if (placed.tile.quest) include(*placed.tile.quest);
   if (current_ && current_->quest) include(*current_->quest);
   if (next_ && next_->quest) include(*next_->quest);
-  if (forest && water) return 7;
-  if (forest && village) return 8;
-  if (water && village) return 9;
-  if (forest) return 1;
-  if (water) return 2;
-  return 3;
+  return weighted_template(targets);
 }
 
 Tile GameSession::draw_tile() {
@@ -91,8 +68,8 @@ Tile GameSession::draw_tile() {
     if (stock_ >= target_size - 1) {
       next_quest_draw_ = draw_count_ + 4 + roll(3);
       reserved_count_ = std::max(reserved_count_, target_size - 1);
-      const int index = weighted_template(target);
-      return {templates[index], index, 0, Quest{kind, target, target_size}};
+      const int index = weighted_template(std::string_view(&target, 1));
+      return {tile_templates[index].edges, index, 0, Quest{kind, target, target_size}};
     }
   }
   int index;
@@ -100,7 +77,7 @@ Tile GameSession::draw_tile() {
     index = shared_reserve_template();
     --reserved_count_;
   } else index = weighted_template();
-  return {templates[index], index, 0};
+  return {tile_templates[index].edges, index, 0};
 }
 
 void GameSession::new_game(std::uint32_t seed) {
@@ -116,7 +93,7 @@ void GameSession::new_game(std::uint32_t seed) {
   completed_quests_ = completed_flags_ = 0;
   historical_max_ = {};
   next_quest_draw_ = 4 + roll(3);
-  board_ = {{{0, 0}, {templates[0], 0, 0}}};
+  board_ = {{{0, 0}, {tile_templates[0].edges, 0, 0}}};
   cursor_ = {1, 0};
   current_ = draw_tile();
   next_ = draw_tile();

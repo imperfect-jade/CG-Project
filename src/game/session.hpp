@@ -4,9 +4,10 @@
 #include <array>
 #include <cstdint>
 #include <optional>
+#include <string_view>
 #include <vector>
 
-constexpr int normal_rules_version = 3;
+constexpr int normal_rules_version = 4;
 
 enum class QuestKind { Minimum, Exact };
 enum class QuestStatus { Active, Completed, Failed };
@@ -72,9 +73,9 @@ class GameSession {
  private:
   std::uint64_t next_random();
   int roll(int bound);
-  int weighted_template(char required = '\0');
+  int weighted_template(std::string_view required = {});
   int active_quest_count() const;
-  int shared_reserve_template() const;
+  int shared_reserve_template();
   Tile draw_tile();
   bool can_place_at(HexCoord coord) const;
 
