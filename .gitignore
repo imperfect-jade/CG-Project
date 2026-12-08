@@ -29,4 +29,5 @@ known_hosts
 *.pdb
 *.ilk
 *.log
+*.mp3
 !.gitkeep
