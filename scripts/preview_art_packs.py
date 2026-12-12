@@ -1,4 +1,4 @@
-"""Render the two themes from their manifests and shared art layouts (Pillow, NumPy)."""
+"""Render all themes from their manifests and shared art layouts (Pillow, NumPy)."""
 import json
 import math
 from pathlib import Path
@@ -36,7 +36,8 @@ def ground(pattern, textures, x, z, props):
     angle+=.16*np.clip(1-radius/.86,0,1)*np.sin(3*angle+3*radius)
     sector=(angle/STEP-.5)%6
     index=np.floor(sector).astype(int)%6
-    u,v=np.floor(x*256).astype(int)%256,np.floor(z*256).astype(int)%256
+    size=textures['G'].shape[0]
+    u,v=np.floor(x*size).astype(int)%size,np.floor(z*size).astype(int)%size
     grass=textures['G'][v,u]
     surfaces={k:textures[k][v,u].copy() for k in set(pattern)}
     if 'V' in surfaces:
@@ -103,15 +104,15 @@ def tile(pattern, textures, props, models, bg=None):
 def main():
     OUT.mkdir(parents=True,exist_ok=True)
     layouts=json.loads(LAYOUT.read_text(encoding='utf8'))['templates']
-    comparison=Image.new('RGB',(4*W,2*(H+36)),PAPER)
-    backdrops=Image.new('RGB',(1024,384))
-    icons=Image.new('RGB',(6*174,6*105+62),PAPER)
+    comparison=Image.new('RGB',(4*W,3*(H+36)),PAPER)
+    backdrops=Image.new('RGB',(1536,384))
+    icons=Image.new('RGB',(6*174,9*105+62),PAPER)
     idraw=ImageDraw.Draw(icons)
-    idraw.text((20,12),'Autumn & spring   /   interface symbols',font=font(25),fill=INK)
-    for theme_idx,(theme,title) in enumerate([('cozy','Golden Maple'),('orchard','Blossom Brook')]):
+    idraw.text((20,12),'Countryside   /   interface symbols',font=font(25),fill=INK)
+    for theme_idx,(theme,title) in enumerate([('cozy','Golden Maple'),('orchard','Blossom Brook'),('valley','Warm Valley')]):
         root=ROOT/'assets/packs'/theme
         manifest=json.loads((root/'manifest.json').read_text(encoding='utf8'))
-        textures={k:np.asarray(Image.open(root/v['texture']),float) for k,v in manifest['terrain'].items()}
+        textures={k:np.asarray(Image.open(root/v['texture']).resize((192,192),Image.Resampling.LANCZOS),float) for k,v in manifest['terrain'].items()}
         models={k:load_obj(root/v) for k,v in manifest['models'].items()}
         backdrop=Image.open(root/manifest['backgrounds']['board']).convert('RGB').resize((512,384),Image.Resampling.LANCZOS)
         left,top=(512-W)//2,(384-H)//2

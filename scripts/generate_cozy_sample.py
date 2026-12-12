@@ -36,7 +36,7 @@ class Mesh:
                      z+cz+r*offsets[i]*math.sin(angle+2*math.pi*i/sides)) for i in range(sides)]
                    for y,r,cx,cz in profile], colors)
 
-    def save(self, name):
+    def save(self, name, pack=None):
         # Explicit triangles support the engine OBJ subset, including canopy caps.
         verts, faces, materials = {}, [], {}
         for poly, color in self.faces:
@@ -45,7 +45,7 @@ class Mesh:
             ids=[verts.setdefault(tuple(round(v,6) for v in p),len(verts)+1) for p in poly]
             faces.append('usemtl '+material)
             faces.extend(f'f {ids[0]} {ids[i]} {ids[i+1]}' for i in range(1,len(ids)-1))
-        model=PACK/'models'/name
+        model=(pack or PACK)/'models'/name
         vertices=['v '+' '.join(map(str,p)) for p in verts]
         model.with_suffix('.obj').write_text('\n'.join(['mtllib '+name+'.mtl','o '+name]+vertices+faces)+'\n')
         model.with_suffix('.mtl').write_text('\n'.join('newmtl '+k+'\nKd '+' '.join(f'{v/255:.5f}' for v in rgb)+'\n' for k,rgb in materials.items()))
@@ -250,7 +250,7 @@ def duckling():
     mesh.save('duckling')
 
 
-def fawn():
+def fawn(pack=None):
     mesh = Mesh()
     coat = '#b7764b'
     for x in (-.058,.054):
@@ -278,7 +278,12 @@ def fawn():
             shell = max(0,1-(x/.096)**2-((y-.150)/.053)**2)
             rounded_form(mesh,(x,y,side*.047*math.sqrt(shell)),(.005,.005,.004),
                          '#f8e8c3',sides=6)
-    mesh.save('fawn')
+    if pack is not None:
+        rounded_form(mesh, (.021,.133,0), (.062,.026,.041),'#efd6aa',sides=8)
+        for side in (-1,1):
+            rounded_form(mesh,(.121,.237,side*.025),(.011,.004,.004),'#ffe4b9',tilt=-.19,sides=6)
+            rounded_form(mesh,(.041,.176,side*.035),(.019,.006,.005),'#ffe4b9',tilt=-.24,sides=6)
+    mesh.save('fawn',pack)
 
 
 def wildflower_patch():

@@ -1,0 +1,79 @@
+{
+  "format_version": 1,
+  "id": "valley",
+  "name": "溪谷 · 暖秋",
+  "terrain": {
+    "G": {
+      "texture": "textures/grass.png",
+      "diffuse": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "specular": 0.06
+    },
+    "F": {
+      "texture": "textures/forest.png",
+      "diffuse": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "specular": 0.07
+    },
+    "W": {
+      "texture": "textures/water.png",
+      "diffuse": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "specular": 0.13
+    },
+    "V": {
+      "texture": "textures/village.png",
+      "diffuse": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "specular": 0.07
+    }
+  },
+  "models": {
+    "tree.broadleaf": "models/sugar_maple.obj",
+    "tree.broadleaf_alt": "models/linden.obj",
+    "tree.conifer": "models/spruce.obj",
+    "building.cottage": "models/rose_cottage.obj",
+    "building.farmhouse": "models/slate_grange.obj",
+    "shore.stones": "models/moss_rocks.obj",
+    "shore.reeds": "models/cattails.obj",
+    "ground.flowers": "models/camomile.obj",
+    "ground.wildflowers": "models/poppies.obj",
+    "animal.duckling": "models/mallard.obj",
+    "animal.fawn": "models/fawn.obj"
+  },
+  "ui": {
+    "terrain.G": "ui/terrain.G.png",
+    "terrain.F": "ui/terrain.F.png",
+    "terrain.W": "ui/terrain.W.png",
+    "terrain.V": "ui/terrain.V.png",
+    "quest.minimum": "ui/quest.minimum.png",
+    "quest.exact": "ui/quest.exact.png",
+    "quest.flag": "ui/quest.flag.png",
+    "state.match": "ui/state.match.png",
+    "state.boundary": "ui/state.boundary.png",
+    "state.open": "ui/state.open.png",
+    "reward.score": "ui/reward.score.png",
+    "reward.tiles": "ui/reward.tiles.png",
+    "state.failed": "ui/state.failed.png",
+    "score.contact": "ui/score.contact.png",
+    "score.growth": "ui/score.growth.png",
+    "score.critical": "ui/score.critical.png",
+    "reward.milestone": "ui/reward.milestone.png",
+    "reward.quest": "ui/reward.quest.png"
+  },
+  "backgrounds": {
+    "board": "backgrounds/board.png"
+  }
+}

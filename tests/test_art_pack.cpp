@@ -12,8 +12,8 @@ int main(int argc, char** argv) {
   const fs::path packs = fs::u8path(argv[1]);
   const auto catalog = discover_art_packs(packs);
   for (const auto& pack : catalog) assert(pack.error.empty() && !pack.name.empty());
-  assert(catalog.size()==2);
-  for (const auto* id : {"cozy", "orchard"}) {
+  assert(catalog.size()==3);
+  for (const auto* id : {"cozy", "orchard", "valley"}) {
     const auto pack = std::find_if(catalog.begin(), catalog.end(),
                                    [id](const auto& entry) { return entry.id == id; });
     assert(pack != catalog.end());
@@ -26,6 +26,9 @@ int main(int argc, char** argv) {
   const auto layout = packs.parent_path()/"layouts"/"countryside.json";
   const auto autumn = build_decorations(layout,catalog[0],catalog[0]);
   const auto spring = build_decorations(layout,catalog[1],catalog[0]);
+  const auto valley = build_decorations(layout,catalog[2],catalog[0]);
+  assert(catalog[2].id=="valley" && catalog[2].models.size()==11);
+  assert(!catalog[2].board_background.empty() && valley.size()==tile_templates.size());
   const auto bare = read_art_pack(packs.parent_path().parent_path()/"tests"/"fixtures"/"test_placeholder");
   assert(bare.error.empty() && bare.models.empty());
   const auto fallback = build_decorations(layout,bare,catalog[0]);
@@ -34,6 +37,7 @@ int main(int argc, char** argv) {
     const auto& key = tile.edges;
     const auto& mesh = autumn.at(key);
     assert(!mesh.empty() && mesh.size()%3==0 && !spring.at(key).empty());
+    assert(!valley.at(key).empty() && valley.at(key).size()%3==0);
     assert(mesh.size()==fallback.at(key).size());
     for (const auto& v : mesh) {
       assert(std::isfinite(v.position[1]));

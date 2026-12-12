@@ -20,12 +20,14 @@ def write_json(path, data):
     path.write_text(json.dumps(data, indent=2, ensure_ascii=False)+'\n', encoding='utf8')
 
 
-def icon(slot, spring):
+def icon(slot, spring, palette=None):
     """Draw in a 64-unit grid, then antialias into a transparent 64 px PNG."""
     scale = 4
     im = Image.new('RGBA', (64*scale,64*scale))
     d = ImageDraw.Draw(im)
     ink, cream, accent = ('#365655','#fff6df','#e0a6aa') if spring else ('#624c3d','#fff2c9','#dfa455')
+    if palette is not None:
+        ink, cream, accent = palette
     def xy(points):
         return [(x*scale,y*scale) for x,y in points]
     def poly(points, color):
