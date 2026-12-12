@@ -363,16 +363,15 @@ bool Renderer::init(const Mesh& mesh, const std::string& asset_dir, std::string&
   packs_ = discover_art_packs(assets/"packs");
   layout_ = assets/"layouts"/"countryside.json";
   preference_ = assets.parent_path()/"selected_pack.txt";
-  std::string preferred = "cozy";
+  std::string preferred;
   std::ifstream settings(preference_);
-  if (settings) std::getline(settings,preferred);
-  for (const auto& id : {preferred,std::string("cozy"),std::string("orchard")}) {
-    for (int i=0; i<static_cast<int>(packs_.size()); ++i) {
-      if (packs_[i].id != id || !activate_pack(i,error)) continue;
-      if (id != preferred) pack_message_ = "SAVED PACK UNAVAILABLE";
-      return true;
-    }
+  if (std::getline(settings,preferred)) {
+    for (int i=0; i<static_cast<int>(packs_.size()); ++i)
+      if (packs_[i].id == preferred && activate_pack(i,error)) return true;
+    pack_message_ = "SAVED PACK UNAVAILABLE";
   }
+  for (int i=0; i<static_cast<int>(packs_.size()); ++i)
+    if (packs_[i].id != preferred && activate_pack(i,error)) return true;
   if (error.empty()) error = "No usable built-in terrain pack";
   shutdown();
   return false;
@@ -413,9 +412,7 @@ bool Renderer::activate_pack(int index, std::string& error) {
   }
   PropBuffers props;
   try {
-    const auto defaults = std::find_if(packs_.begin(),packs_.end(),
-        [](const ArtPack& entry){ return entry.id=="cozy"; });
-    auto meshes = build_decorations(layout_,pack,defaults==packs_.end() ? pack : *defaults);
+    auto meshes = build_decorations(layout_,pack,packs_.front());
     for (const auto& entry : meshes) {
       auto& gpu = props[entry.first];
       const auto& vertices = entry.second;

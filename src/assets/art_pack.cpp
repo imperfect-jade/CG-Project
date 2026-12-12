@@ -86,5 +86,7 @@ std::vector<ArtPack> discover_art_packs(const fs::path& directory) {
   std::sort(packs.begin(),packs.end(),[](const ArtPack& a,const ArtPack& b){return a.id<b.id;});
   for (size_t i=1; i<packs.size(); ++i)
     if (packs[i-1].id == packs[i].id) packs[i-1].error = packs[i].error = "Duplicate pack id";
+  // Keep the default first, followed by the other packs in ID order.
+  std::stable_partition(packs.begin(),packs.end(),[](const ArtPack& pack){ return pack.id=="valley"; });
   return packs;
 }
