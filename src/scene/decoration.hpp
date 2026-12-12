@@ -4,12 +4,15 @@
 #include <map>
 
 struct DecorationPose {
-  std::array<char,6> key;
+  std::string key;
   int rotation;
 };
 
 DecorationPose decoration_pose(const Tile& tile);
 
-using DecorationMeshes = std::map<std::array<char,6>, std::vector<TerrainVertex>>;
+// Edge layouts face +X (edge 5) and are instantiated only on the lake side.
+const char* shoreline_layout(const Tile& tile, const PlacementScore& contacts, int edge);
+
+using DecorationMeshes = std::map<std::string, std::vector<TerrainVertex>>;
 DecorationMeshes build_decorations(const std::filesystem::path& layout, const ArtPack& pack,
                                    const ArtPack& defaults);

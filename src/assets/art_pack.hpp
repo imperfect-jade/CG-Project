@@ -13,7 +13,7 @@ struct SurfaceMaterial {
 
 struct ArtPack {
   std::string id, name, error;
-  std::filesystem::path directory, board_background;
+  std::filesystem::path directory, board_background, bank_texture;
   std::map<std::string, std::filesystem::path> models;
   std::array<SurfaceMaterial, 4> terrain; // G F W V
 };

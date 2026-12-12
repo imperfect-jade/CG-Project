@@ -10,6 +10,7 @@
 #include "assets/art_pack.hpp"
 #include <array>
 #include <string>
+#include <vector>
 
 class Music;
 
@@ -77,16 +78,19 @@ class Renderer {
   struct GpuMesh {
     GLuint vertex = 0;
     GLuint index = 0;
-    std::array<GLsizei, 5> start{};
-    std::array<GLsizei, 5> count{};
+    std::array<GLsizei, terrain_groups> start{};
+    std::array<GLsizei, terrain_groups> count{};
   };
   struct PropBuffer { GLuint vertex = 0; GLsizei count = 0; };
-  using PropBuffers = std::map<std::array<char,6>,PropBuffer>;
+  using PropBuffers = std::map<std::string,PropBuffer>;
   PropBuffers decorations_;
+  struct ShoreInstance { HexCoord coord; std::string key; int rotation; };
+  std::vector<ShoreInstance> shores_;
   std::filesystem::path layout_;
   void release_decorations(PropBuffers& buffers);
   void bind_vertices(GLuint buffer);
   void draw_decorations(const Tile& tile);
+  void draw_props(const std::string& key, int rotation);
   void upload(GpuMesh& gpu, const TerrainMesh& mesh);
   void draw_mesh(const GpuMesh& mesh, bool textured);
   void prepare_tiles(const GameSession& game, bool joined);
@@ -108,8 +112,11 @@ class Renderer {
   GpuMesh backdrop_quad_;
   void backdrop(int width, int height, float brightness);
   void music_panel(TerrainMesh& panel, const Music& music, int row, float aspect);
-  std::array<GLuint, 5> textures_{};
-  GpuMesh board_gpu_, current_gpu_, next_gpu_, marker_gpu_, hud_gpu_, award_gpu_;
+  // Four surfaces, the board background and the optional bank texture.
+  std::array<GLuint, 6> textures_{};
+  std::vector<GpuMesh> board_batches_;
+  std::size_t board_batch_count_ = 0;
+  GpuMesh current_gpu_, next_gpu_, marker_gpu_, hud_gpu_, award_gpu_;
   std::size_t cached_board_size_ = 0;
   int cached_draw_count_ = -1;
   std::uint32_t cached_seed_ = 0;

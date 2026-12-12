@@ -11,10 +11,13 @@ struct TerrainVertex {
   float color[3];
 };
 
-// Groups 0-3 are G/F/W/V top surfaces; group 4 is the cream base.
+// Groups 0-3 are G/F/W/V, 4 is untextured geometry, 5 is the optional shore.
+constexpr int bank_group = 5;
+constexpr int terrain_groups = bank_group+1;
+int terrain_group(char terrain);
 struct TerrainMesh {
   std::vector<TerrainVertex> vertices;
-  std::array<std::vector<unsigned short>, 5> indices;
+  std::array<std::vector<unsigned short>, terrain_groups> indices;
 };
 
 TerrainMesh make_textured_tile(const Tile& tile, float radius, float height,

@@ -43,16 +43,26 @@ def ground(pattern, textures, x, z, props):
         # The canonical layouts start at the west edge. Bend centres are
         # intersections of the two edge lines, as in the runtime mesh.
         span=pattern.rindex('R')-pattern.index('R')
+        dx=x+math.sqrt(3)/2
         if span==3:
-            distance=np.abs(z)
+            t=dx/math.sqrt(3)
+            offset=-z
         else:
             r=.5 if span==1 else 1.5
-            distance=np.abs(np.hypot(x+math.sqrt(3)/2,z+r)-r)
+            t=np.arctan2(dx,z+r)/((3-span)*STEP)
+            offset=r-np.hypot(dx,z+r)
+        side=np.sign(offset)
+        taper=np.where((t>1/12)&(t<11/12),np.sin(np.pi*t),0)
+        sweep=taper*np.sin(3*np.pi*t+side*1.2)
+        distance=np.abs(offset)-.135-.029*sweep
+        beach=.034+taper*(.009+.016*np.cos(4*np.pi*t+side))
         rgb=grass.copy()
-        rgb[distance<.167]=[236,219,170]
-        water=distance<.135
-        rgb[water]=textures['W'][v[water],u[water]]
-        return Image.fromarray(rgb.astype('uint8'))
+        sand=(distance>=0)&(distance<beach)
+        rgb[sand]=textures['bank'][v[sand],u[sand]]*(.8+.15*distance[sand]/beach[sand])[:,None]
+        water=distance<0
+        shallow=np.clip(1+distance[water]/(.064-.014*sweep[water]),0,1)
+        rgb[water]=textures['W'][v[water],u[water]]*(1+shallow[:,None]*[.76,.21,.03])
+        return Image.fromarray(rgb.clip(0,255).astype('uint8'))
     surfaces={k:textures[k][v,u].copy() for k in set(pattern)}
     if 'V' in surfaces:
         dist=np.full_like(x,2.)
@@ -87,8 +97,11 @@ def ground(pattern, textures, x, z, props):
             blend=np.clip(.5-gap/(2*width),0,.5)[...,None]
             values=values*(1-blend)+surfaces[neighbour]*blend
             if 'W' in (code,neighbour):
-                bank=np.clip(1-gap/width,0,1)[...,None]*.53
-                values=values*(1-bank)+np.array([218,206,163])*bank
+                bank=np.clip(1-gap/(1.7*width),0,1)[...,None]
+                if code=='W':
+                    values=surfaces['W']*(1+bank*[.76,.21,.03])
+                else:
+                    values=values*(1-bank)+textures['bank'][v,u]*bank*.91
         rgb[mask]=values[mask]
     return Image.fromarray(rgb.clip(0,255).astype('uint8'))
 
@@ -127,6 +140,8 @@ def main():
         root=ROOT/'assets/packs'/theme
         manifest=json.loads((root/'manifest.json').read_text(encoding='utf8'))
         textures={k:np.asarray(Image.open(root/v['texture']).resize((192,192),Image.Resampling.LANCZOS),float) for k,v in manifest['terrain'].items()}
+        bank=manifest['terrain']['W']['bank']
+        textures['bank']=np.asarray(Image.open(root/bank).resize((192,192),Image.Resampling.LANCZOS),float)
         models={k:load_obj(root/v) for k,v in manifest['models'].items()}
         backdrop=Image.open(root/manifest['backgrounds']['board']).convert('RGB').resize((512,384),Image.Resampling.LANCZOS)
         left,top=(512-W)//2,(384-H)//2

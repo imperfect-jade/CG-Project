@@ -15,7 +15,7 @@ void check_surface(const TerrainMesh& mesh) {
       const auto& a = mesh.vertices.at(group[i]);
       const auto& b = mesh.vertices.at(group[i+1]);
       const auto& c = mesh.vertices.at(group[i+2]);
-      if (a.normal[1] < .99f) continue;
+      if (a.normal[1] < .99f || a.position[1] > .1401f) continue;
       const float twice = (b.position[2]-a.position[2])*(c.position[0]-a.position[0])
                         - (b.position[0]-a.position[0])*(c.position[2]-a.position[2]);
       assert(twice > 0);
@@ -43,6 +43,7 @@ float water_width(const TerrainMesh& mesh, int edge) {
       width += std::abs(a - b);
     }
   }
+  if (width==0) return 0;
   assert(std::abs(high + low) < .0001f && std::abs(width - (high-low)) < .0001f);
   return width;
 }
@@ -83,10 +84,9 @@ void check_rivers() {
 int main() {
   const Tile mixed{{'G','F','W','V','G','F'}};
   const TerrainMesh tile = make_textured_tile(mixed, 1.0f, 0.28f);
-  assert(tile.indices[0].size() == 6);
-  assert(tile.indices[1].size() == 6);
-  assert(tile.indices[2].size() == 3);
-  assert(tile.indices[3].size() == 3);
+  check_surface(tile);
+  for (int group=0; group<4; ++group) assert(!tile.indices[group].empty());
+  assert(!tile.indices[bank_group].empty());
   assert(tile.indices[4].size() == 54);
   for (const auto& group : tile.indices)
     for (unsigned short index : group) assert(index < tile.vertices.size());
@@ -96,6 +96,27 @@ int main() {
     for (float value : vertex.normal) assert(std::isfinite(value));
   }
   check_rivers();
+  // A lake can have open shores, mixed edges and several simultaneous mouths.
+  for (int i=0; i<int(tile_templates.size()); ++i) {
+    if (tile_templates[i].river) continue;
+    for (int turn=0; turn<6; ++turn) {
+      const Tile land{tile_templates[i].edges,i,turn};
+      PlacementScore contacts;
+      for (int edge=0; edge<6; ++edge) {
+        if (land.edge(edge)!='W') continue;
+        contacts.edges[edge] = -1;
+        check_surface(make_textured_tile(land,1,.28f,contacts));
+        contacts.edges[edge] = 1;
+        auto open = make_textured_tile(land,1,.28f,contacts);
+        check_surface(open);
+        assert(std::abs(water_width(open,edge)-1.f)<.0001f);
+        contacts.lake_mouths[edge] = true;
+        auto connected = make_textured_tile(land,1,.28f,contacts);
+        check_surface(connected);
+        assert(std::abs(water_width(connected,edge)-.49f)<.0001f);
+      }
+    }
+  }
   for (int edge=0; edge<6; ++edge) {
     PlacementScore contacts;
     contacts.edges[edge] = 1;
@@ -103,6 +124,12 @@ int main() {
     assert(joined.indices[4].size()+6 == tile.indices[4].size());
     contacts.edges[edge] = -1;
     auto shore = make_textured_tile(mixed,1,.28f,contacts);
+    check_surface(shore);
+    if (mixed.edge(edge)=='W') {
+      assert(shore.indices[bank_group].size()>tile.indices[bank_group].size());
+      assert(water_width(shore,edge)==0);
+      continue;
+    }
     assert(shore.indices[4].size() == tile.indices[4].size());
     bool boundary = false;
     for (const auto& vertex : shore.vertices) boundary |= vertex.position[1] > .14f;
@@ -113,5 +140,6 @@ int main() {
   assert(board.vertices.size() == tile.vertices.size());
   assert(std::fabs(board.vertices[0].position[0] - (tile.vertices[0].position[0] + 1.7320508f)) < 0.001f);
   append_world_tile(board, tile, 2, 0, 1);
-  assert(board.indices[0].size() == 12);
+  assert(board.indices[0].size() == 2*tile.indices[0].size());
+  assert(board.indices[bank_group].size() == 2*tile.indices[bank_group].size());
 }

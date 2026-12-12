@@ -1,19 +1,20 @@
 #include "terrain_mesh.hpp"
 #include "river_mesh.hpp"
 
+#include <algorithm>
 #include <cmath>
 
 namespace {
 constexpr float pi = 3.14159265358979323846f;
+}
 
-int group_for(char terrain) {
+int terrain_group(char terrain) {
   switch (terrain) {
     case 'F': return 1;
     case 'W': return 2;
     case 'V': return 3;
     default: return 0;
   }
-}
 }
 
 TerrainMesh make_textured_tile(const Tile& tile, float radius, float height,
@@ -38,24 +39,24 @@ TerrainMesh make_textured_tile(const Tile& tile, float radius, float height,
   unsigned short bottom_ring[6];
   for (int i = 0; i < 6; ++i)
     bottom_ring[i] = add(x[i], -half, z[i], 0, -1, 0, 0.72f, 0.61f, 0.46f);
+  const bool lake = !tile.is_river() &&
+                    std::find(tile.edges.begin(),tile.edges.end(),'W') != tile.edges.end();
   if (tile.is_river())
     append_river_surface(mesh, tile, contacts, radius, half);
+  else if (lake)
+    append_lake_surface(mesh, tile, contacts, radius, half);
   for (int i = 0; i < 6; ++i) {
     const int next = (i + 1) % 6;
-    if (!tile.is_river()) {
-      if (contacts.lake_mouths[i]) {
-        append_lake_mouth(mesh, i, radius, half);
-      } else {
-        const auto center = add(0, half, 0, 0, 1, 0, 1, 1, 1);
-        const auto first = add(x[i], half, z[i], 0, 1, 0, 1, 1, 1);
-        const auto second = add(x[next], half, z[next], 0, 1, 0, 1, 1, 1);
-        triangle(group_for(tile.edge(i)), center, second, first);
-      }
+    if (!tile.is_river() && !lake) {
+      const auto center = add(0, half, 0, 0, 1, 0, 1, 1, 1);
+      const auto first = add(x[i], half, z[i], 0, 1, 0, 1, 1, 1);
+      const auto second = add(x[next], half, z[next], 0, 1, 0, 1, 1, 1);
+      triangle(terrain_group(tile.edge(i)), center, second, first);
     }
     triangle(4, bottom, bottom_ring[i], bottom_ring[next]);
     if (contacts.edges[i] != 0) {
-      // Each shore owns its half-strip. Shared faces inside the board are omitted.
-      if (contacts.edges[i] < 0) {
+      // Lake shores are already cut into the surface. Other boundaries keep a thin lip.
+      if (contacts.edges[i] < 0 && !(lake && tile.edge(i)=='W')) {
         constexpr float inner = .976f;
         constexpr float lift = .002f;
         const auto a = add(x[i],half+lift,z[i],0,1,0,.68f,.57f,.40f);
@@ -96,7 +97,7 @@ void append_world_tile(TerrainMesh& board, const TerrainMesh& tile, int q, int r
     vertex.normal[2] = -s * nx + c * nz;
     board.vertices.push_back(vertex);
   }
-  for (int group = 0; group < 5; ++group)
+  for (int group = 0; group < terrain_groups; ++group)
     for (unsigned short index : tile.indices[group])
       board.indices[group].push_back(static_cast<unsigned short>(base + index));
 }

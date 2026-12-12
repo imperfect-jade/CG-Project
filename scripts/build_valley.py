@@ -246,7 +246,7 @@ def build():
              'building.cottage':'rose_cottage', 'building.farmhouse':'slate_grange',
              'shore.stones':'moss_rocks','shore.reeds':'cattails','ground.flowers':'camomile',
              'ground.wildflowers':'poppies','animal.duckling':'mallard','animal.fawn':'fawn'}
-    manifest['models'] = {key:f'models/{name}.obj' for key,name in names.items()}
+    manifest['models'].update({key:f'models/{name}.obj' for key,name in names.items()})
     manifest['terrain']['W']['specular'] = .13
     for key in ICONS:
         icon(key,False,('#374f45','#fff1ce','#eda45d')).save(PACK/manifest['ui'][key])

@@ -58,6 +58,8 @@ ArtPack read_art_pack(const fs::path& directory) {
       const auto& surface = field(terrain,std::string(1,"GFWV"[i]));
       auto& material = pack.terrain[i];
       material.texture = pack_file(directory,directory,string_value(surface,"texture"),".png");
+      if (i==2 && surface.contains("bank"))
+        pack.bank_texture = pack_file(directory,directory,string_value(surface,"bank"),".png");
       const auto& diffuse = field(surface,"diffuse");
       if (!diffuse.is<picojson::array>() || diffuse.get<picojson::array>().size()!=3)
         throw std::runtime_error("Invalid diffuse");

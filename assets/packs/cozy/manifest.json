@@ -28,7 +28,8 @@
         1.0,
         1.0
       ],
-      "specular": 0.2
+      "specular": 0.2,
+      "bank": "textures/bank.png"
     },
     "V": {
       "texture": "textures/village.png",
@@ -51,7 +52,10 @@
     "ground.flowers": "models/meadow_flowers.obj",
     "ground.wildflowers": "models/wildflowers.obj",
     "animal.duckling": "models/duckling.obj",
-    "animal.fawn": "models/fawn.obj"
+    "animal.fawn": "models/fawn.obj",
+    "shore.lilies": "models/lilies.obj",
+    "shore.sedge": "models/sedge.obj",
+    "shore.pebbles": "models/pebbles.obj"
   },
   "ui": {
     "terrain.G": "ui/terrain.G.png",

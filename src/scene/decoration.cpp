@@ -2,19 +2,24 @@
 #include "game/river.hpp"
 #include "io/obj_model.hpp"
 #include "picojson.h"
-#include <algorithm>
 #include <cmath>
 #include <fstream>
 #include <stdexcept>
 
 DecorationPose decoration_pose(const Tile& tile) {
-  if (!tile.is_river()) return {tile.edges, tile.rotation};
+  if (!tile.is_river()) return {std::string(tile.edges.begin(),tile.edges.end()), tile.rotation};
   // The three bank layouts all start on the west edge, regardless of the
   // shape originally drawn. R only identifies narrow mouths in the art file.
   const auto bend = river_bend(tile);
-  DecorationPose pose{{'G','G','R','G','G','G'}, (2 - bend.start + 6) % 6};
+  DecorationPose pose{"GGRGGG", (2 - bend.start + 6) % 6};
   pose.key[2 + bend.span] = 'R';
   return pose;
+}
+
+const char* shoreline_layout(const Tile& tile, const PlacementScore& contacts, int edge) {
+  if (tile.is_river() || tile.edge(edge)!='W') return nullptr;
+  if (contacts.lake_mouths[edge]) return "lake_mouth";
+  return contacts.edges[edge]<0 ? "lake_bank" : nullptr;
 }
 
 DecorationMeshes build_decorations(const std::filesystem::path& layout, const ArtPack& pack,
@@ -31,13 +36,10 @@ DecorationMeshes build_decorations(const std::filesystem::path& layout, const Ar
   };
   for (const auto& entry : pack.models) load_model(entry.first,pack);
   DecorationMeshes meshes;
-  for (const auto& entry : document.get("templates").get<picojson::object>()) {
-    std::array<char,6> edges;
-    if (entry.first.size()!=edges.size() || !entry.second.is<picojson::array>())
-      throw std::runtime_error("Invalid decoration template");
-    std::copy(entry.first.begin(),entry.first.end(),edges.begin());
-    auto& vertices = meshes[edges];
-    for (const auto& prop : entry.second.get<picojson::array>()) {
+  auto assemble = [&](const std::string& key, const picojson::value& instances) {
+    if (!instances.is<picojson::array>()) throw std::runtime_error("Invalid decoration list");
+    auto& vertices = meshes[key];
+    for (const auto& prop : instances.get<picojson::array>()) {
       if (!prop.is<picojson::array>() || prop.get<picojson::array>().size()!=5 ||
           !prop.get(0).is<std::string>()) throw std::runtime_error("Invalid decoration instance");
       for (int i=1; i<=4; ++i)
@@ -58,6 +60,13 @@ DecorationMeshes build_decorations(const std::filesystem::path& layout, const Ar
                             {v.color[0],v.color[1],v.color[2]}});
       }
     }
+  };
+  for (const auto& entry : document.get("templates").get<picojson::object>()) {
+    if (entry.first.size()!=6) throw std::runtime_error("Invalid decoration template");
+    assemble(entry.first,entry.second);
   }
+  const auto& shores = document.get("shorelines");
+  if (!shores.is<picojson::object>()) throw std::runtime_error("Missing shoreline layouts");
+  for (const auto* key : {"lake_mouth","lake_bank"}) assemble(key,shores.get(key));
   return meshes;
 }

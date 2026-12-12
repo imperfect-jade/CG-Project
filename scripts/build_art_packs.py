@@ -130,7 +130,7 @@ def build():
              '687e59':'568675','798958':'699982','869863':'83ab89','a2ad77':'a2c29b',
              '9577cb':'8276bb','df5965':'d87891'}
     for slot,path in autumn['models'].items():
-        if slot in ('tree.broadleaf','tree.broadleaf_alt'):
+        if slot in ('tree.broadleaf','tree.broadleaf_alt','shore.lilies','shore.sedge','shore.pebbles'):
             continue
         source=COZY/path
         shutil.copyfile(source,SPRING/path)

@@ -18,6 +18,7 @@
 #include <fstream>
 #include <sstream>
 #include <iomanip>
+#include <limits>
 
 namespace {
 using Matrix = std::array<float, 16>;
@@ -380,18 +381,20 @@ bool Renderer::init(const Mesh& mesh, const std::string& asset_dir, std::string&
 bool Renderer::activate_pack(int index, std::string& error) {
   const ArtPack& pack = packs_[index];
   if (!pack.error.empty()) { error = pack.error; return false; }
-  std::array<GLuint,5> staged{};
+  decltype(textures_) staged{};
   float aspect = 0;
-  gl_.gen_textures(pack.board_background.empty()?4:5,staged.data());
-  for (int i=0; i<5 && staged[i]; ++i) {
+  for (std::size_t i=0; i<staged.size(); ++i) {
     const bool board = i==4;
-    const auto& path = board ? pack.board_background : pack.terrain[i].texture;
+    const auto& path = i<4 ? pack.terrain[i].texture :
+                       board ? pack.board_background : pack.bank_texture;
+    if (path.empty()) continue;
+    gl_.gen_textures(1,&staged[i]);
     int width, height, channels;
     auto* pixels = stbi_load(path.u8string().c_str(),&width,&height,&channels,4);
     if (!pixels || (!board && ((width & (width-1)) || (height & (height-1))))) {
       error = board ? "Invalid board PNG" : "Invalid repeatable PNG";
       stbi_image_free(pixels);
-      gl_.delete_textures(5,staged.data());
+      gl_.delete_textures(staged.size(),staged.data());
       return false;
     }
     if (board) aspect = static_cast<float>(width)/height;
@@ -404,7 +407,7 @@ bool Renderer::activate_pack(int index, std::string& error) {
     gl_.tex_parameter(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, board ? GL_CLAMP_TO_EDGE : GL_REPEAT);
     if (gl_.get_error() != GL_NO_ERROR) {
       error = "Texture upload failed";
-      gl_.delete_textures(5,staged.data());
+      gl_.delete_textures(staged.size(),staged.data());
       return false;
     }
   }
@@ -424,7 +427,7 @@ bool Renderer::activate_pack(int index, std::string& error) {
     }
   } catch (const std::exception& ex) {
     release_decorations(props);
-    gl_.delete_textures(5,staged.data());
+    gl_.delete_textures(staged.size(),staged.data());
     error = ex.what();
     return false;
   }
@@ -432,7 +435,7 @@ bool Renderer::activate_pack(int index, std::string& error) {
   release_decorations(props);
   backdrop_aspect_=aspect;
   textures_.swap(staged);
-  gl_.delete_textures(5,staged.data());
+  gl_.delete_textures(staged.size(),staged.data());
   active_pack_ = index;
   return true;
 }
@@ -709,13 +712,17 @@ void Renderer::release_decorations(PropBuffers& buffers) {
 
 void Renderer::shutdown() {
   release_decorations(decorations_);
-  for (GpuMesh* gpu : {&board_gpu_, &current_gpu_, &next_gpu_, &marker_gpu_,
-                       &hud_gpu_, &award_gpu_, &backdrop_quad_}) {
-    if (gpu->index) gl_.delete_buffers(1, &gpu->index);
-    if (gpu->vertex) gl_.delete_buffers(1, &gpu->vertex);
-    *gpu = {};
-  }
-  if (textures_[0]) gl_.delete_textures(5, textures_.data());
+  auto release = [&](GpuMesh& gpu) {
+    if (gpu.index) gl_.delete_buffers(1, &gpu.index);
+    if (gpu.vertex) gl_.delete_buffers(1, &gpu.vertex);
+    gpu = {};
+  };
+  for (auto& gpu : board_batches_) release(gpu);
+  board_batches_.clear();
+  board_batch_count_ = 0;
+  for (GpuMesh* gpu : {&current_gpu_, &next_gpu_, &marker_gpu_,
+                       &hud_gpu_, &award_gpu_, &backdrop_quad_}) release(*gpu);
+  if (textures_[0]) gl_.delete_textures(textures_.size(), textures_.data());
   textures_ = {};
   if (terrain_program_) gl_.delete_program(terrain_program_);
   terrain_program_ = 0;
@@ -729,7 +736,7 @@ void Renderer::upload(GpuMesh& gpu, const TerrainMesh& mesh) {
   if (!gpu.vertex) gl_.gen_buffers(1, &gpu.vertex);
   if (!gpu.index) gl_.gen_buffers(1, &gpu.index);
   std::vector<unsigned short> indices;
-  for (int group = 0; group < 5; ++group) {
+  for (int group = 0; group < terrain_groups; ++group) {
     gpu.start[group] = static_cast<GLsizei>(indices.size());
     gpu.count[group] = static_cast<GLsizei>(mesh.indices[group].size());
     indices.insert(indices.end(), mesh.indices[group].begin(), mesh.indices[group].end());
@@ -757,8 +764,12 @@ void Renderer::bind_vertices(GLuint buffer) {
 
 void Renderer::draw_decorations(const Tile& tile) {
   const auto pose = decoration_pose(tile);
-  const auto& props = decorations_.at(pose.key);
-  gl_.uniform1(terrain_rotation_, pose.rotation * 1.04719755f);
+  draw_props(pose.key,pose.rotation);
+}
+
+void Renderer::draw_props(const std::string& key, int rotation) {
+  const auto& props = decorations_.at(key);
+  gl_.uniform1(terrain_rotation_, rotation * 1.04719755f);
   bind_vertices(props.vertex);
   gl_.uniform1(terrain_textured_,0);
   gl_.uniform3(diffuse_,1,1,1);
@@ -769,17 +780,23 @@ void Renderer::draw_decorations(const Tile& tile) {
 void Renderer::draw_mesh(const GpuMesh& mesh, bool textured) {
   bind_vertices(mesh.vertex);
   gl_.bind_buffer(GL_ELEMENT_ARRAY_BUFFER, mesh.index);
-  for (int group = 0; group < 5; ++group) {
+  for (int group = 0; group < terrain_groups; ++group) {
     if (!mesh.count[group]) continue;
-    const bool use_texture = textured && group < 4;
+    const bool bank = group == bank_group && textures_[bank_group];
+    const bool use_texture = textured && (group < 4 || bank);
     gl_.uniform1(terrain_textured_, use_texture ? 1.0f : 0.0f);
-    if (use_texture) {
+    if (use_texture && bank) {
+      gl_.uniform3(diffuse_,1,1,1);
+      gl_.uniform1(specular_,0);
+      gl_.bind_texture(GL_TEXTURE_2D,textures_[bank_group]);
+    } else if (use_texture) {
       const auto& surface = packs_[active_pack_].terrain[group];
       gl_.uniform3(diffuse_,surface.diffuse[0],surface.diffuse[1],surface.diffuse[2]);
       gl_.uniform1(specular_,surface.specular);
       gl_.bind_texture(GL_TEXTURE_2D,textures_[group]);
     } else {
-      gl_.uniform3(diffuse_,1,1,1);
+      if (group==bank_group) gl_.uniform3(diffuse_,.96f,.83f,.63f);
+      else gl_.uniform3(diffuse_,1,1,1);
       gl_.uniform1(specular_,0);
     }
     gl_.draw_elements(GL_TRIANGLES, mesh.count[group], GL_UNSIGNED_SHORT,
@@ -800,13 +817,26 @@ void Renderer::prepare_tiles(const GameSession& game, bool joined) {
     // the board from the placed tiles alone.
     auto placed = game.board();
     if (joined) placed.push_back({game.cursor(), *game.current()});
+    // Detailed shorelines can exhaust GLES2's 16-bit indices on long boards.
+    constexpr std::size_t capacity = 1u + std::numeric_limits<unsigned short>::max();
     TerrainMesh board;
+    board_batch_count_ = 0;
+    shores_.clear();
+    auto flush = [&] {
+      if (board_batch_count_ == board_batches_.size()) board_batches_.emplace_back();
+      upload(board_batches_[board_batch_count_++], board);
+      board = {};
+    };
     for (const auto& piece : placed) {
       const auto contacts = score_placement(placed, piece.coord, piece.tile);
+      for (int d=0; d<6; ++d)
+        if (const auto* key = shoreline_layout(piece.tile,contacts,d))
+          shores_.push_back({piece.coord,key,5-d});
       const auto mesh = make_textured_tile(piece.tile, 1.f, .28f, contacts);
+      if (board.vertices.size()+mesh.vertices.size() > capacity) flush();
       append_world_tile(board, mesh, piece.coord.q, piece.coord.r, 0);
     }
-    upload(board_gpu_, board);
+    if (!board.vertices.empty()) flush();
   }
   if (new_shape && !joined && game.current())
     upload(current_gpu_, make_textured_tile(*game.current(), 1.f, .28f));
@@ -852,10 +882,14 @@ void Renderer::draw_normal(const NormalFlow& flow, const Camera& camera, int wid
   const int margin = std::max(6, height / 40);
   if (game) {
     prepare_tiles(*game, joined);
-    draw_mesh(board_gpu_, true);
+    for (std::size_t i=0; i<board_batch_count_; ++i) draw_mesh(board_batches_[i], true);
     for (const auto& placed : game->board()) {
       gl_.uniform3(terrain_offset_,1.7320508f*(placed.coord.q+.5f*placed.coord.r),0,1.5f*placed.coord.r);
       draw_decorations(placed.tile);
+    }
+    for (const auto& shore : shores_) {
+      gl_.uniform3(terrain_offset_,1.7320508f*(shore.coord.q+.5f*shore.coord.r),0,1.5f*shore.coord.r);
+      draw_props(shore.key,shore.rotation);
     }
     gl_.uniform3(terrain_offset_,0,0,0);
     gl_.uniform1(terrain_rotation_,0);
