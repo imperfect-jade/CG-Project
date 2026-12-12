@@ -106,23 +106,32 @@ void append_surface_quad(TerrainMesh& mesh, const std::array<std::array<float, 3
       static_cast<unsigned short>(base + 3), static_cast<unsigned short>(base + 2)});
 }
 
-void append_contact_markers(TerrainMesh& mesh, HexCoord coord, const PlacementScore& score) {
+void append_contact_markers(TerrainMesh& mesh, HexCoord coord, const PlacementScore& score,
+                            bool joined) {
   constexpr float pi = 3.14159265358979323846f;
   const float x = 1.7320508f * (coord.q + coord.r * 0.5f);
   const float z = 1.5f * coord.r;
   for (int direction = 0; direction < 6; ++direction) {
-    if (score.edges[direction] == 0) continue;
+    if (!joined && score.edges[direction] == 0) continue;
     const float a = (direction + 0.5f) * pi / 3.0f;
     const float b = (direction + 1.5f) * pi / 3.0f;
-    const auto point = [&](float angle, float radius) {
-      return std::array<float, 3>{x + radius * std::cos(angle), 0.54f,
-                                  z + radius * std::sin(angle)};
+    const auto point = [&](float t, float radius) {
+      const float dx = (1-t) * std::cos(a) + t * std::cos(b);
+      const float dz = (1-t) * std::sin(a) + t * std::sin(b);
+      return std::array<float, 3>{x + radius * dx, joined ? .155f : .54f, z + radius * dz};
     };
-    append_surface_quad(mesh, {{point(a, 0.78f), point(b, 0.78f),
-                                point(a, 0.92f), point(b, 0.92f)}},
-                        score.edges[direction] > 0
-                            ? std::array<float, 3>{0.31f, 0.95f, 0.45f}
-                            : std::array<float, 3>{1.0f, 0.36f, 0.31f});
+    std::array<float,3> color{1.f, .97f, .75f};
+    if (score.edges[direction] > 0) color = {.31f, .95f, .45f};
+    if (score.edges[direction] < 0) color = {1.f, .36f, .31f};
+    if (joined) {
+      // Mark the corners and leave the water across the shared edge visible.
+      for (float t : {0.f, .80f})
+        append_surface_quad(mesh, {{point(t,.945f), point(t+.2f,.945f),
+                                    point(t,1.f), point(t+.2f,1.f)}}, color);
+    } else {
+      append_surface_quad(mesh, {{point(0,.78f), point(1,.78f),
+                                  point(0,.92f), point(1,.92f)}}, color);
+    }
   }
 }
 
@@ -747,7 +756,9 @@ void Renderer::bind_vertices(GLuint buffer) {
 }
 
 void Renderer::draw_decorations(const Tile& tile) {
-  const auto& props = decorations_.at(tile.edges);
+  const auto pose = decoration_pose(tile);
+  const auto& props = decorations_.at(pose.key);
+  gl_.uniform1(terrain_rotation_, pose.rotation * 1.04719755f);
   bind_vertices(props.vertex);
   gl_.uniform1(terrain_textured_,0);
   gl_.uniform3(diffuse_,1,1,1);
@@ -776,6 +787,39 @@ void Renderer::draw_mesh(const GpuMesh& mesh, bool textured) {
   }
 }
 
+void Renderer::prepare_tiles(const GameSession& game, bool joined) {
+  const bool changed = cached_seed_ != game.seed() || cached_draw_count_ != game.draw_count() ||
+                       cached_board_size_ != game.board().size();
+  std::array<char, 6> edges{};
+  if (game.current())
+    for (int d = 0; d < 6; ++d) edges[d] = game.current()->edge(d);
+  const bool new_shape = changed || edges != cached_edges_ || joined != cached_joined_;
+  if (changed || joined != cached_joined_ ||
+      (joined && (new_shape || !(cached_cursor_ == game.cursor())))) {
+    // Include both banks in the same preview. Moving away or pausing restores
+    // the board from the placed tiles alone.
+    auto placed = game.board();
+    if (joined) placed.push_back({game.cursor(), *game.current()});
+    TerrainMesh board;
+    for (const auto& piece : placed) {
+      const auto contacts = score_placement(placed, piece.coord, piece.tile);
+      const auto mesh = make_textured_tile(piece.tile, 1.f, .28f, contacts);
+      append_world_tile(board, mesh, piece.coord.q, piece.coord.r, 0);
+    }
+    upload(board_gpu_, board);
+  }
+  if (new_shape && !joined && game.current())
+    upload(current_gpu_, make_textured_tile(*game.current(), 1.f, .28f));
+  if (changed && game.next())
+    upload(next_gpu_, make_textured_tile(*game.next(), 1.f, .28f));
+  cached_seed_ = game.seed();
+  cached_draw_count_ = game.draw_count();
+  cached_board_size_ = game.board().size();
+  cached_cursor_ = game.cursor();
+  cached_edges_ = edges;
+  cached_joined_ = joined;
+}
+
 void Renderer::draw_normal(const NormalFlow& flow, const Camera& camera, int width,
                            int height, float award_time) {
   if (width <= 0 || height <= 0) return;
@@ -801,32 +845,16 @@ void Renderer::draw_normal(const NormalFlow& flow, const Camera& camera, int wid
   gl_.uniform1(terrain_rotation_, 0.0f);
   gl_.uniform3(terrain_offset_, 0, 0, 0);
   gl_.uniform3(terrain_tint_, 1, 1, 1);
-  if (game && (cached_seed_ != game->seed() || cached_draw_count_ != game->draw_count() ||
-               cached_board_size_ != game->board().size())) {
-    TerrainMesh board;
-    for (const PlacedTile& placed : game->board()) {
-      const auto contacts = score_placement(game->board(),placed.coord,placed.tile).edges;
-      std::array<char,6> world_edges;
-      for (int d=0; d<6; ++d) world_edges[d] = placed.tile.edges[(d+placed.tile.rotation)%6];
-      append_world_tile(board,make_textured_tile(world_edges,1.0f,.28f,contacts),
-                        placed.coord.q,placed.coord.r,0);
-    }
-    upload(board_gpu_, board);
-    if (game->current())
-      upload(current_gpu_, make_textured_tile(game->current()->edges, 1.0f, 0.28f));
-    if (game->next())
-      upload(next_gpu_, make_textured_tile(game->next()->edges, 1.0f, 0.28f));
-    cached_seed_ = game->seed();
-    cached_draw_count_ = game->draw_count();
-    cached_board_size_ = game->board().size();
-  }
+  const auto& mouths = preview_score.lake_mouths;
+  const bool joined = legal && flow.page() == NormalPage::Playing &&
+      (game->current()->is_river() || std::any_of(mouths.begin(), mouths.end(), [](bool m) { return m; }));
   const int panel = std::min(width / 5, height / 5);
   const int margin = std::max(6, height / 40);
   if (game) {
+    prepare_tiles(*game, joined);
     draw_mesh(board_gpu_, true);
     for (const auto& placed : game->board()) {
       gl_.uniform3(terrain_offset_,1.7320508f*(placed.coord.q+.5f*placed.coord.r),0,1.5f*placed.coord.r);
-      gl_.uniform1(terrain_rotation_,placed.tile.rotation*1.04719755f);
       draw_decorations(placed.tile);
     }
     gl_.uniform3(terrain_offset_,0,0,0);
@@ -848,17 +876,16 @@ void Renderer::draw_normal(const NormalFlow& flow, const Camera& camera, int wid
     }
     if (game->current() && flow.page() == NormalPage::Playing) {
       const HexCoord cursor = game->cursor();
+      const float lift = joined ? 0.f : .38f;
       gl_.uniform3(terrain_offset_, 1.7320508f * (cursor.q + cursor.r * 0.5f),
-                   0.38f, 1.5f * cursor.r);
-      gl_.uniform1(terrain_rotation_, game->current()->rotation * 1.04719755f);
-      if (game->can_place()) gl_.uniform3(terrain_tint_, 1.0f, 1.0f, 1.0f);
-      else gl_.uniform3(terrain_tint_, 1.4f, 0.35f, 0.35f);
-      draw_mesh(current_gpu_, true);
+                   lift, 1.5f * cursor.r);
+      if (!legal) gl_.uniform3(terrain_tint_, 1.4f, 0.35f, 0.35f);
+      if (!joined) draw_mesh(current_gpu_, true);
       draw_decorations(*game->current());
       if (game->current()->quest && game->highlight_tasks())
         append_task_outline(markers, 1.7320508f * (cursor.q + cursor.r * 0.5f),
-                            0.71f, 1.5f * cursor.r);
-      if (legal) append_contact_markers(markers, cursor, preview_score);
+                            lift + .33f, 1.5f * cursor.r);
+      if (legal) append_contact_markers(markers, cursor, preview_score, joined);
       gl_.uniform1(terrain_rotation_, 0.0f);
       gl_.uniform3(terrain_offset_, 0, 0, 0);
       gl_.uniform3(terrain_tint_, 1, 1, 1);
@@ -919,7 +946,7 @@ void Renderer::draw_normal(const NormalFlow& flow, const Camera& camera, int wid
         if(o.tile_index==i) {outcome=&o;break;}
       const HexCoord c=candidate?game->cursor():game->board()[i].coord;
       float x, y;
-      if (!project_tile(mvp, c, candidate ? 1.12f : .80f, x, y)) continue;
+      if (!project_tile(mvp, c, candidate && !joined ? 1.12f : .80f, x, y)) continue;
       const int remaining = q->flag ? (outcome ? outcome->open_edges : p.open_edges)
           : outcome ? outcome->remaining : candidate ? q->target : p.remaining;
       quest_badge(hud, x, y, aspect, *q, remaining, outcome);
@@ -969,10 +996,13 @@ void Renderer::draw_normal(const NormalFlow& flow, const Camera& camera, int wid
     centered_text("B BACK",-.34f,.0056f,ink);
   } else if (flow.page() == NormalPage::Playing) {
     const std::string total = std::to_string(game->score());
-    const float scoreWidth = .14f + .05f * total.size();
+    const std::string pending = joined ? "+" + std::to_string(forecast.total_points()) : "";
+    const float extra = joined ? .03f + .036f * pending.size() : 0.f;
+    const float scoreWidth = .14f + .05f * total.size() + extra;
     rounded_panel(hud,.96f-scoreWidth,.82f,scoreWidth,.12f,.06f,aspect,pine);
     append_text(hud,"*",.98f-scoreWidth,.85f,.008f,gold);
     append_text(hud,total,1.055f-scoreWidth,.85f,.0084f,parchment);
+    if (joined) append_text(hud,pending,.953f-extra,.858f,.006f,{.70f,.91f,.77f});
 
     const float dockCenter = 1.f - (panel + 2.f*margin)/width;
     const float dockTop = -1.f + 2.f*(panel+margin)/height;

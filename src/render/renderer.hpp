@@ -89,6 +89,7 @@ class Renderer {
   void draw_decorations(const Tile& tile);
   void upload(GpuMesh& gpu, const TerrainMesh& mesh);
   void draw_mesh(const GpuMesh& mesh, bool textured);
+  void prepare_tiles(const GameSession& game, bool joined);
   void draw_normal(const NormalFlow& flow, const Camera& camera, int width, int height,
                    float award_time);
   GLuint program_ = 0;
@@ -112,6 +113,9 @@ class Renderer {
   std::size_t cached_board_size_ = 0;
   int cached_draw_count_ = -1;
   std::uint32_t cached_seed_ = 0;
+  HexCoord cached_cursor_{};
+  std::array<char, 6> cached_edges_{};
+  bool cached_joined_ = false;
   GLint terrain_mvp_ = -1, terrain_offset_ = -1, terrain_rotation_ = -1;
   GLint diffuse_ = -1, specular_ = -1, eye_ = -1;
   GLint terrain_tint_ = -1, terrain_textured_ = -1, terrain_unlit_ = -1, terrain_opacity_ = -1;

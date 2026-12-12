@@ -3,11 +3,12 @@
 #include <string_view>
 
 int main() {
-  // Rule v4 opening draws, also usable for checking the art on either platform.
+  // Rule v5 opening draws, also usable for checking the art on either platform.
   GameSession opening;
   struct Opening { unsigned seed; std::string_view edges; };
-  for (const Opening sample : {Opening{44, "WWGGGG"}, {27, "WWWWGG"}, {8, "FFGGGG"},
-                               {19, "VGGGGG"}, {112, "FFFVVG"}, {3, "WWWVVF"}}) {
+  for (const Opening sample : {Opening{11, "GGWGGW"}, {41, "GGWGWG"}, {5, "GGWWGG"},
+                               {4, "WWGGGG"}, {20, "WWWWGG"}, {14, "FFGGGG"},
+                               {104, "VGGGGG"}, {29, "FFFVVG"}, {36, "WWWVVF"}}) {
     opening.new_game(sample.seed);
     const auto& edges = opening.current()->edges;
     assert(std::string_view(edges.data(), edges.size()) == sample.edges);

@@ -16,7 +16,11 @@ else()
   set(SDL_TARGET PkgConfig::SDL2)
 endif()
 
-add_library(hexhaven_core src/assets/art_pack.cpp src/io/obj_model.cpp src/scene/decoration.cpp src/scene/hex_mesh.cpp src/scene/terrain_mesh.cpp src/scene/camera.cpp src/game/rules.cpp src/game/session.cpp src/app/app_state.cpp src/app/normal_flow.cpp)
+add_library(hexhaven_core src/assets/art_pack.cpp src/io/obj_model.cpp
+  src/scene/decoration.cpp src/scene/hex_mesh.cpp src/scene/terrain_mesh.cpp
+  src/scene/river_mesh.cpp src/scene/camera.cpp
+  src/game/rules.cpp src/game/river.cpp src/game/session.cpp
+  src/app/app_state.cpp src/app/normal_flow.cpp)
 target_include_directories(hexhaven_core PUBLIC src PRIVATE third_party)
 add_executable(hexhaven src/app/main.cpp src/audio/music.cpp src/render/renderer.cpp)
 target_include_directories(hexhaven PRIVATE src third_party)
@@ -99,4 +103,10 @@ if(BUILD_TESTING)
     copy_mingw_runtime(test_regions)
   endif()
   add_test(NAME regions COMMAND test_regions)
+  add_executable(test_rivers tests/test_rivers.cpp)
+  target_link_libraries(test_rivers PRIVATE hexhaven_core)
+  if(MINGW)
+    copy_mingw_runtime(test_rivers)
+  endif()
+  add_test(NAME rivers COMMAND test_rivers)
 endif()

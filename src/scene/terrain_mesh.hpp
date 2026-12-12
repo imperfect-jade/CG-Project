@@ -1,5 +1,6 @@
 #pragma once
 
+#include "game/rules.hpp"
 #include <array>
 #include <vector>
 
@@ -16,6 +17,6 @@ struct TerrainMesh {
   std::array<std::vector<unsigned short>, 5> indices;
 };
 
-TerrainMesh make_textured_tile(const std::array<char, 6>& edges, float radius, float height,
-                               const std::array<int,6>& contacts = {});
+TerrainMesh make_textured_tile(const Tile& tile, float radius, float height,
+                               const PlacementScore& contacts = {});
 void append_world_tile(TerrainMesh& board, const TerrainMesh& tile, int q, int r, int rotation);

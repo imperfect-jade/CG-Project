@@ -58,10 +58,10 @@ int main() {
   flow.confirm_new();
   assert(flow.game()->seed() == 42 && flow.game()->remaining() == 20);
 
-  // In rule v4 this seed earns more tiles on the final placement in a straight line.
+  // In rule v5 this seed earns more tiles on the final placement in a straight line.
   NormalFlow rewarded;
   rewarded.enter();
-  rewarded.entry_confirm(792);
+  rewarded.entry_confirm(4261);
   do {
     assert(rewarded.place());
   } while (rewarded.game()->remaining() > 1);
