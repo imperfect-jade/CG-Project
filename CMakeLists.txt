@@ -55,6 +55,8 @@ add_custom_target(copy_assets ALL
 
 include(CTest)
 if(BUILD_TESTING)
+  # These test programs use assert both to perform moves and to verify them.
+  add_compile_options(-UNDEBUG)
   add_executable(test_art_pack tests/test_art_pack.cpp)
   target_link_libraries(test_art_pack PRIVATE hexhaven_core)
   if(MINGW)
