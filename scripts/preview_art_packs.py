@@ -118,9 +118,9 @@ def main():
         panel=backdrop.crop((left,top,left+W,top+H))
         backdrop.paste(tile('GGFFVV',textures,layouts['GGFFVV'],models,panel),(left,top))
         backdrops.paste(backdrop,(512*theme_idx,0))
-        sheet=Image.new('RGB',(4*W,3*(H+31)+60),PAPER)
+        sheet=Image.new('RGB',(4*W,((len(layouts)+3)//4)*(H+31)+60),PAPER)
         draw=ImageDraw.Draw(sheet)
-        draw.text((24,12),title+'   /   twelve tile studies',fill=INK,font=font(27))
+        draw.text((24,12),f'{title}   /   {len(layouts)} tile studies',fill=INK,font=font(27))
         for i,(pattern,props) in enumerate(layouts.items()):
             artwork=tile(pattern,textures,props,models)
             x,y=i%4*W,60+i//4*(H+31)

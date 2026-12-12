@@ -15,7 +15,7 @@ from PIL import Image, ImageDraw
 
 
 SIZE = 256
-ROOT = Path(__file__).resolve().parents[1] / "assets" / "packs" / "test_placeholder"
+ROOT = Path(__file__).resolve().parents[1] / "tests" / "fixtures" / "test_placeholder"
 TEXTURES = ROOT / "textures"
 
 

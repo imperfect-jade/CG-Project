@@ -15,7 +15,8 @@ int group_for(char terrain) {
 }
 }
 
-TerrainMesh make_textured_tile(const std::array<char, 6>& edges, float radius, float height) {
+TerrainMesh make_textured_tile(const std::array<char, 6>& edges, float radius, float height,
+                               const std::array<int,6>& contacts) {
   TerrainMesh mesh;
   const float half = height * 0.5f;
   auto add = [&](float x, float y, float z, float nx, float ny, float nz,
@@ -44,6 +45,20 @@ TerrainMesh make_textured_tile(const std::array<char, 6>& edges, float radius, f
     const auto second = add(x[next], half, z[next], 0, 1, 0, 1, 1, 1);
     triangle(group, center, second, first);
     triangle(4, bottom, bottom_ring[i], bottom_ring[next]);
+    if (contacts[i] != 0) {
+      // Each shore owns its half-strip. Shared faces inside the board are omitted.
+      if (contacts[i] < 0) {
+        constexpr float inner = .976f;
+        constexpr float lift = .002f;
+        const auto a = add(x[i],half+lift,z[i],0,1,0,.68f,.57f,.40f);
+        const auto b = add(x[next],half+lift,z[next],0,1,0,.68f,.57f,.40f);
+        const auto c = add(x[i]*inner,half+lift,z[i]*inner,0,1,0,.83f,.73f,.53f);
+        const auto d = add(x[next]*inner,half+lift,z[next]*inner,0,1,0,.83f,.73f,.53f);
+        triangle(4,a,c,b);
+        triangle(4,b,c,d);
+      }
+      continue;
+    }
     const float mid = (i + 1.0f) * pi / 3.0f;
     const float nx = std::cos(mid), nz = std::sin(mid);
     const auto a = add(x[i], half, z[i], nx, 0, nz, 0.84f, 0.75f, 0.59f);

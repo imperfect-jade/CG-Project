@@ -1,7 +1,61 @@
 #include "game/session.hpp"
 #include <cassert>
+#include <string_view>
 
 int main() {
+  // Rule v4 opening draws, also usable for checking the art on either platform.
+  GameSession opening;
+  struct Opening { unsigned seed; std::string_view edges; };
+  for (const Opening sample : {Opening{44, "WWGGGG"}, {27, "WWWWGG"}, {8, "FFGGGG"},
+                               {19, "VGGGGG"}, {112, "FFFVVG"}, {3, "WWWVVF"}}) {
+    opening.new_game(sample.seed);
+    const auto& edges = opening.current()->edges;
+    assert(std::string_view(edges.data(), edges.size()) == sample.edges);
+  }
+
+  // Two rings may be explored, but only the first is placeable.
+  GameSession edge;
+  for (int d=0; d<6; ++d) {
+    edge.new_game(1);
+    edge.move_cursor(2); // centre
+    edge.move_cursor(d);
+    assert(edge.can_place());
+    edge.move_cursor(d);
+    const HexCoord limit=edge.cursor();
+    assert(!edge.place());
+    for (int i=0;i<64;++i) edge.move_cursor(d);
+    assert(edge.cursor()==limit);
+    edge.move_cursor((d+3)%6);
+    assert(edge.place());
+  }
+  edge.new_game(1);
+  assert(edge.place()); // east at (1,0), now the next legal site is (2,0).
+  edge.move_cursor(5);
+  edge.move_cursor(5);
+  assert((edge.cursor()==HexCoord{3,0}));
+  edge.new_game(1);
+  for (int i=0;i<4;++i) edge.move_cursor(5);
+  assert((edge.cursor()==HexCoord{2,0}));
+
+  // Follow an L-shaped board, then try to cross its empty inside corner.
+  edge.new_game(1);
+  for (int i=0;i<5;++i) assert(edge.place());
+  for (int i=0;i<5;++i) {
+    edge.move_cursor(1);
+    assert(edge.place());
+  }
+  for (int i=0;i<16;++i) edge.move_cursor(2);
+  assert((edge.cursor()==HexCoord{3,5}));
+  assert(!edge.can_place());
+
+  TurnAward award{};
+  award.edge_points = award.growth_points = 20;
+  assert(!award.is_major_reward());
+  for (int TurnAward::*field : {&TurnAward::compact_points, &TurnAward::milestone_tiles, &TurnAward::task_points}) {
+    award.*field = 1;
+    assert(award.is_major_reward());
+    award.*field = 0;
+  }
   GameSession game;
   game.new_game(12345678);
   assert(game.seed()==12345678&&game.board().size()==1);

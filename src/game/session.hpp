@@ -1,11 +1,13 @@
 #pragma once
 
+#include "hex_grid.hpp"
 #include <array>
 #include <cstdint>
 #include <optional>
+#include <string_view>
 #include <vector>
 
-constexpr int normal_rules_version = 3;
+constexpr int normal_rules_version = 4;
 
 enum class QuestKind { Minimum, Exact };
 enum class QuestStatus { Active, Completed, Failed };
@@ -16,12 +18,6 @@ struct Quest {
   int target = 4;
   QuestStatus status = QuestStatus::Active;
   bool flag = false;
-};
-
-struct HexCoord {
-  int q = 0;
-  int r = 0;
-  bool operator==(const HexCoord& other) const { return q == other.q && r == other.r; }
 };
 
 struct Tile {
@@ -43,6 +39,7 @@ struct TurnAward {
   int bonus_tiles = 0;
   int growth_points = 0;
   int milestone_tiles = 0;
+  bool is_major_reward() const { return compact_points > 0 || milestone_tiles > 0 || task_points > 0; }
   int total_points() const { return edge_points + compact_points + growth_points + task_points; }
 };
 
@@ -76,9 +73,9 @@ class GameSession {
  private:
   std::uint64_t next_random();
   int roll(int bound);
-  int weighted_template(char required = '\0');
+  int weighted_template(std::string_view required = {});
   int active_quest_count() const;
-  int shared_reserve_template() const;
+  int shared_reserve_template();
   Tile draw_tile();
   bool can_place_at(HexCoord coord) const;
 

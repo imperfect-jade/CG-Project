@@ -1,6 +1,7 @@
 #include "app/app_state.hpp"
 #include "scene/hex_mesh.hpp"
 #include "scene/camera.hpp"
+#include "game/session.hpp"
 #include "app/hold_motion.hpp"
 
 #include <cassert>
@@ -19,8 +20,20 @@ int main() {
 
   Camera camera;
   const float start_z = camera.target[2];
-  camera.pan(0.0f, 1.0f, 1.0f);
+  std::vector<PlacedTile> board{{{0,0},{}}};
+  camera.pan(0.0f, 1.0f, 1.0f, board);
   assert(camera.target[2] < start_z);
+  // Hold outward against the flat edge, then slide sideways and turn back.
+  for (int i=0;i<100;++i) camera.pan(0,1,.05f,board);
+  assert(std::fabs(camera.target[2]+3)<.001f);
+  const float edge_x=camera.target[0];
+  camera.pan(1,1,.05f,board);
+  assert(camera.target[0]>edge_x && std::fabs(camera.target[2]+3)<.001f);
+  camera.pan(0,-1,.05f,board);
+  assert(camera.target[2]>-3);
+  for (int q=1;q<=8;++q) board.push_back({{q,0},{}});
+  for (int i=0;i<200;++i) camera.pan(1,0,.05f,board);
+  assert(std::fabs(camera.target[0]-10*1.7320508f)<.001f);
   camera.orbit(1.0f);
   assert(camera.azimuth > 0.0f);
   camera.zoom(-100.0f);
@@ -53,13 +66,30 @@ int main() {
   state.apply(Action::Back);
   state.apply(Action::Right);
   state.apply(Action::Confirm);
+  assert(state.screen == Screen::Settings);
+  state.apply(Action::Confirm);
+  assert(state.screen == Screen::Music);
+  state.apply(Action::Back);
+  state.apply(Action::Right);
+  state.apply(Action::Confirm);
+  assert(state.screen == Screen::Materials);
+  state.apply(Action::Back);
+  assert(state.screen == Screen::Settings && state.settings_selection==1);
+  state.apply(Action::Right);
+  state.apply(Action::Confirm);
+  assert(state.screen == Screen::Controls);
+  state.apply(Action::Back);
+  assert(state.screen == Screen::Settings);
+  state.apply(Action::Back);
+  state.apply(Action::Right);
+  state.apply(Action::Confirm);
   assert(state.screen == Screen::Quit);
   state.apply(Action::Back);
   assert(state.screen == Screen::Quit);
 
   AppState wrap;
   wrap.apply(Action::Left);
-  assert(wrap.selection == 2);
+  assert(wrap.selection == 3);
   wrap.apply(Action::Right);
   assert(wrap.selection == 0);
 }

@@ -4,7 +4,6 @@
 #include <unordered_map>
 
 namespace {
-constexpr std::array<HexCoord, 6> dirs{{{0,1},{-1,1},{-1,0},{0,-1},{1,-1},{1,0}}};
 HexCoord add(HexCoord a, HexCoord b) { return {a.q+b.q,a.r+b.r}; }
 int slot(char t) { return t=='F'?0:t=='W'?1:2; }
 char edge(const Tile& t,int d) { return t.edges[(d+t.rotation)%6]; }
@@ -32,7 +31,7 @@ RegionMap analyze_regions(const std::vector<PlacedTile>& b) {
       int i=q.front(); q.pop(); ++m.regions[id].size;
       for(int d=0;d<6;++d) {
         if(edge(b[i].tile,d)!=t) continue;
-        auto it=pos.find(key(add(b[i].coord,dirs[d])));
+        auto it=pos.find(key(add(b[i].coord,hex_neighbors[d])));
         if(it==pos.end()) { ++m.regions[id].open_edges; continue; }
         int j=it->second;
         if(edge(b[j].tile,(d+3)%6)!=t||m.region_for(j,t)>=0) continue;
@@ -56,7 +55,7 @@ int completion_tiles(int count) {
 PlacementScore score_placement(const std::vector<PlacedTile>& b,HexCoord c,const Tile& t) {
   PlacementScore s;
   for(int d=0;d<6;++d) {
-    int j=find(b,add(c,dirs[d])); if(j<0) continue;
+    int j=find(b,add(c,hex_neighbors[d])); if(j<0) continue;
     ++s.contacts;
     bool match=edge(t,d)==edge(b[j].tile,(d+3)%6);
     s.edges[d]=match?1:-1; if(match) ++s.matches;

@@ -1,6 +1,8 @@
 #include "app_state.hpp"
+#include "audio/music.hpp"
 #include "normal_flow.hpp"
 #include "hold_motion.hpp"
+#include "reward_rumble.hpp"
 #include "render/renderer.hpp"
 #include "scene/hex_mesh.hpp"
 #include "scene/camera.hpp"
@@ -15,14 +17,13 @@
 
 namespace {
 int stick_direction(float sx, float sy, float azimuth) {
-  constexpr std::array<HexCoord, 6> neighbors{{{0, 1}, {-1, 1}, {-1, 0}, {0, -1}, {1, -1}, {1, 0}}};
   const float c = std::cos(azimuth), s = std::sin(azimuth);
   const float dx = sx * c - sy * s, dz = -sx * s - sy * c;
   float best = -2.0f;
   int direction = 0;
   for (int i = 0; i < 6; ++i) {
-    const float x = 1.7320508f * (neighbors[i].q + neighbors[i].r * 0.5f);
-    const float z = 1.5f * neighbors[i].r;
+    const float x = 1.7320508f * (hex_neighbors[i].q + hex_neighbors[i].r * 0.5f);
+    const float z = 1.5f * hex_neighbors[i].r;
     const float dot = (x * dx + z * dz) / std::sqrt(x * x + z * z);
     if (dot > best) { best = dot; direction = i; }
   }
@@ -77,6 +78,9 @@ int main(int argc, char** argv) {
     if (SDL_IsGameController(i)) { controller = SDL_GameControllerOpen(i); break; }
   // TRIMUI's mali SDL reports its physical A/B and X/Y in opposite order.
   const bool trimui_buttons = std::strcmp(SDL_GetCurrentVideoDriver(), "mali") == 0;
+  RewardRumble rumble(trimui_buttons, controller);
+  Music music;
+  music.init(std::filesystem::u8path(assets));
   AppState state;
   NormalFlow flow;
   Camera camera;
@@ -94,10 +98,23 @@ int main(int argc, char** argv) {
     camera_holds = {};
     cursor_held = false;
   };
+  auto place = [&] {
+    if (!flow.place()) return;
+    award_time = 1.0f;
+    if (flow.game()->last_award().is_major_reward()) rumble.pulse();
+  };
   auto confirm = [&] {
+    if (state.screen == Screen::Music) {
+      if (state.music_row == 0) music.toggle();
+      else if (state.music_row == 1) music.toggle_repeat();
+      else music.select_track(state.music_row-2);
+      return;
+    }
+    if (state.screen == Screen::Materials) { renderer.choose_material(); return; }
     if (state.screen != Screen::Normal) {
       const Screen before = state.screen;
       state.apply(Action::Confirm);
+      if (state.screen == Screen::Materials) renderer.enter_materials();
       if (before != Screen::Normal && state.screen == Screen::Normal) enter_normal();
       return;
     }
@@ -116,13 +133,24 @@ int main(int argc, char** argv) {
       flow.confirm_new();
       camera = {};
     } else if (flow.page() == NormalPage::Playing) {
-      if (flow.place()) award_time = 2.5f;
+      place();
     }
     else if (flow.page() == NormalPage::Paused) {
       if (flow.pause_confirm()) state.apply(Action::Back);
     } else flow.back();
   };
   auto direction_key = [&](int horizontal, int vertical) {
+    if (state.screen == Screen::Music) {
+      const int rows = music.count()+2;
+      state.music_row = (state.music_row + (horizontal ? horizontal : -vertical) + rows) % rows;
+      return;
+    }
+    if (state.screen == Screen::Settings) {
+      const int step = horizontal ? horizontal : -vertical;
+      state.apply(step < 0 ? Action::Left : Action::Right);
+      return;
+    }
+    if (state.screen == Screen::Materials) { renderer.move_material(horizontal ? horizontal : -vertical); return; }
     if (state.screen != Screen::Normal) {
       if (horizontal) state.apply(horizontal < 0 ? Action::Left : Action::Right);
       return;
@@ -147,6 +175,8 @@ int main(int argc, char** argv) {
   Uint32 last_tick = SDL_GetTicks();
   int frames = 0, result = 0;
   while (state.screen != Screen::Quit) {
+    rumble.update();
+    music.update();
     SDL_Event event;
     while (SDL_PollEvent(&event)) {
       if (event.type == SDL_QUIT) state.screen = Screen::Quit;
@@ -156,8 +186,8 @@ int main(int argc, char** argv) {
           case SDLK_DOWN: direction_key(0, -1); break;
           case SDLK_LEFT: direction_key(-1, 0); break;
           case SDLK_RIGHT: direction_key(1, 0); break;
-          case SDLK_q: if (state.screen == Screen::Normal && flow.page() == NormalPage::Playing) flow.game()->rotate(-1); break;
-          case SDLK_e: if (state.screen == Screen::Normal && flow.page() == NormalPage::Playing) flow.game()->rotate(1); break;
+          case SDLK_q: if (state.screen == Screen::Normal && flow.page() == NormalPage::Playing) flow.game()->rotate(1); break;
+          case SDLK_e: if (state.screen == Screen::Normal && flow.page() == NormalPage::Playing) flow.game()->rotate(-1); break;
           case SDLK_y: if (state.screen == Screen::Normal && flow.page() == NormalPage::Playing) flow.game()->toggle_task_highlight(); break;
           case SDLK_RETURN: case SDLK_SPACE: confirm(); break;
           case SDLK_ESCAPE: back(); break;
@@ -181,10 +211,10 @@ int main(int argc, char** argv) {
             case SDL_CONTROLLER_BUTTON_DPAD_LEFT: direction_key(-1, 0); break;
             case SDL_CONTROLLER_BUTTON_DPAD_RIGHT: direction_key(1, 0); break;
             case SDL_CONTROLLER_BUTTON_LEFTSHOULDER:
-              if (state.screen == Screen::Normal && flow.page() == NormalPage::Playing) flow.game()->rotate(-1);
+              if (state.screen == Screen::Normal && flow.page() == NormalPage::Playing) flow.game()->rotate(1);
               break;
             case SDL_CONTROLLER_BUTTON_RIGHTSHOULDER:
-              if (state.screen == Screen::Normal && flow.page() == NormalPage::Playing) flow.game()->rotate(1);
+              if (state.screen == Screen::Normal && flow.page() == NormalPage::Playing) flow.game()->rotate(-1);
               break;
             default: break;
           }
@@ -216,14 +246,14 @@ int main(int argc, char** argv) {
         const float ly = SDL_GameControllerGetAxis(controller, SDL_CONTROLLER_AXIS_LEFTY) / 32767.0f;
         const float rx = SDL_GameControllerGetAxis(controller, SDL_CONTROLLER_AXIS_RIGHTX) / 32767.0f;
         const float ry = SDL_GameControllerGetAxis(controller, SDL_CONTROLLER_AXIS_RIGHTY) / 32767.0f;
-        right += std::fabs(lx) >= 0.20f ? lx : 0.0f;
-        forward -= std::fabs(ly) >= 0.20f ? ly : 0.0f;
-        cursor_x += std::fabs(rx) >= 0.35f ? rx : 0.0f;
-        cursor_y -= std::fabs(ry) >= 0.35f ? ry : 0.0f;
+        right += std::fabs(rx) >= 0.20f ? rx : 0.0f;
+        forward -= std::fabs(ry) >= 0.20f ? ry : 0.0f;
+        cursor_x += std::fabs(lx) >= 0.35f ? lx : 0.0f;
+        cursor_y -= std::fabs(ly) >= 0.35f ? ly : 0.0f;
       }
       const float pan_length = std::sqrt(right * right + forward * forward);
       if (pan_length > 1.0f) { right /= pan_length; forward /= pan_length; }
-      camera.pan(right, forward, seconds);
+      camera.pan(right, forward, seconds, flow.game()->board());
       if (cursor_x * cursor_x + cursor_y * cursor_y > 0.20f) {
         cursor_repeat -= seconds;
         if (!cursor_held || cursor_repeat <= 0.0f) {
@@ -235,7 +265,7 @@ int main(int argc, char** argv) {
     }
     int width, height;
     SDL_GL_GetDrawableSize(window, &width, &height);
-    renderer.draw(state, flow, camera, width, height, award_time);
+    renderer.draw(state, flow, camera, width, height, award_time, music);
     if (smoke && get_error && get_error() != GL_NO_ERROR) {
       std::cerr << "GLES draw error\n"; result = 1; state.screen = Screen::Quit;
     }
@@ -244,12 +274,14 @@ int main(int argc, char** argv) {
       ++frames;
       if (frames == 1) confirm();
       if (frames == 2) flow.entry_confirm(12345678);
-      if (frames >= 3 && frames <= 6 && flow.place()) award_time = 2.5f;
+      if (frames >= 3 && frames <= 6) place();
       if (frames == 8) back();
       if (frames == 9) { flow.pause_move(1); if (flow.pause_confirm()) state.apply(Action::Back); }
       if (frames >= 10) state.screen = Screen::Quit;
     }
   }
+  music.close();
+  rumble.stop();
   if (controller) SDL_GameControllerClose(controller);
   renderer.shutdown();
   SDL_GL_DeleteContext(context);

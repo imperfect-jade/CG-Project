@@ -7,18 +7,32 @@
 
 #include <SDL.h>
 #include "gles.hpp"
+#include "assets/art_pack.hpp"
 #include <array>
 #include <string>
+
+class Music;
 
 class Renderer {
  public:
   bool init(const Mesh& mesh, const std::string& asset_dir, std::string& error);
   void draw(const AppState& state, const NormalFlow& flow, const Camera& camera,
-            int width, int height, float award_time);
+            int width, int height, float award_time, const Music& music);
   void shutdown();
+  void enter_materials() { selected_pack_ = active_pack_; }
+  void move_material(int step);
+  void choose_material();
 
  private:
+  bool activate_pack(int index, std::string& error);
+  void draw_settings(const AppState& state, const Music& music, int width, int height);
+  void material_panel(TerrainMesh& panel, TerrainMesh& swatches, float aspect);
+  std::vector<ArtPack> packs_;
+  int selected_pack_ = 0, active_pack_ = -1;
+  std::filesystem::path preference_;
+  std::string pack_message_;
   struct Gl {
+    decltype(&glGetError) get_error{};
     decltype(&glCreateShader) create_shader{};
     decltype(&glShaderSource) shader_source{};
     decltype(&glCompileShader) compile_shader{};
@@ -40,6 +54,7 @@ class Renderer {
     decltype(&glUniform1f) uniform1{};
     decltype(&glEnableVertexAttribArray) enable_attrib{};
     decltype(&glVertexAttribPointer) attrib_pointer{};
+    decltype(&glDrawArrays) draw_arrays{};
     decltype(&glDrawElements) draw_elements{};
     decltype(&glClearColor) clear_color{};
     decltype(&glClear) clear{};
@@ -56,6 +71,7 @@ class Renderer {
     decltype(&glActiveTexture) active_texture{};
     decltype(&glUniform1i) uniform1i{};
     decltype(&glDisable) disable{};
+    decltype(&glBlendFunc) blend_func{};
     decltype(&glScissor) scissor{};
   } gl_;
   struct GpuMesh {
@@ -64,6 +80,13 @@ class Renderer {
     std::array<GLsizei, 5> start{};
     std::array<GLsizei, 5> count{};
   };
+  struct PropBuffer { GLuint vertex = 0; GLsizei count = 0; };
+  using PropBuffers = std::map<std::array<char,6>,PropBuffer>;
+  PropBuffers decorations_;
+  std::filesystem::path layout_;
+  void release_decorations(PropBuffers& buffers);
+  void bind_vertices(GLuint buffer);
+  void draw_decorations(const Tile& tile);
   void upload(GpuMesh& gpu, const TerrainMesh& mesh);
   void draw_mesh(const GpuMesh& mesh, bool textured);
   void draw_normal(const NormalFlow& flow, const Camera& camera, int width, int height,
@@ -72,18 +95,24 @@ class Renderer {
   GLuint vertex_buffer_ = 0;
   GLuint index_buffer_ = 0;
   GLsizei index_count_ = 0;
-  std::array<GLsizei, 5> label_start_{};
-  std::array<GLsizei, 5> label_count_{};
+  std::array<GLsizei, 6> label_start_{};
+  std::array<GLsizei, 6> label_count_{};
   GLint mvp_location_ = -1;
   GLint offset_location_ = -1;
   GLint tint_location_ = -1;
   GLint rotation_location_ = -1;
   GLuint terrain_program_ = 0;
-  std::array<GLuint, 4> textures_{};
-  GpuMesh board_gpu_, current_gpu_, next_gpu_, marker_gpu_, preview_marker_gpu_, hud_gpu_;
+  std::vector<unsigned char> title_glyphs_;
+  float backdrop_aspect_ = 0;
+  GpuMesh backdrop_quad_;
+  void backdrop(int width, int height, float brightness);
+  void music_panel(TerrainMesh& panel, const Music& music, int row, float aspect);
+  std::array<GLuint, 5> textures_{};
+  GpuMesh board_gpu_, current_gpu_, next_gpu_, marker_gpu_, hud_gpu_, award_gpu_;
   std::size_t cached_board_size_ = 0;
   int cached_draw_count_ = -1;
   std::uint32_t cached_seed_ = 0;
   GLint terrain_mvp_ = -1, terrain_offset_ = -1, terrain_rotation_ = -1;
-  GLint terrain_tint_ = -1, terrain_textured_ = -1, terrain_unlit_ = -1;
+  GLint diffuse_ = -1, specular_ = -1, eye_ = -1;
+  GLint terrain_tint_ = -1, terrain_textured_ = -1, terrain_unlit_ = -1, terrain_opacity_ = -1;
 };
