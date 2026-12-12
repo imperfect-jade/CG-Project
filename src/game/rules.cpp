@@ -6,7 +6,6 @@
 namespace {
 HexCoord add(HexCoord a, HexCoord b) { return {a.q+b.q,a.r+b.r}; }
 int slot(char t) { return t=='F'?0:t=='W'?1:2; }
-char edge(const Tile& t,int d) { return t.edges[(d+t.rotation)%6]; }
 std::uint64_t key(HexCoord c) { return (std::uint64_t(std::uint32_t(c.q))<<32)|std::uint32_t(c.r); }
 int find(const std::vector<PlacedTile>& b,HexCoord c) {
   for(int i=0;i<int(b.size());++i) if(b[i].coord==c) return i;
@@ -30,11 +29,11 @@ RegionMap analyze_regions(const std::vector<PlacedTile>& b) {
     while(!q.empty()) {
       int i=q.front(); q.pop(); ++m.regions[id].size;
       for(int d=0;d<6;++d) {
-        if(edge(b[i].tile,d)!=t) continue;
+        if(b[i].tile.edge(d)!=t) continue;
         auto it=pos.find(key(add(b[i].coord,hex_neighbors[d])));
         if(it==pos.end()) { ++m.regions[id].open_edges; continue; }
         int j=it->second;
-        if(edge(b[j].tile,(d+3)%6)!=t||m.region_for(j,t)>=0) continue;
+        if(b[j].tile.edge((d+3)%6)!=t||m.region_for(j,t)>=0) continue;
         m.tile_regions[j][slot(t)]=id; q.push(j);
       }
     }
@@ -57,7 +56,9 @@ PlacementScore score_placement(const std::vector<PlacedTile>& b,HexCoord c,const
   for(int d=0;d<6;++d) {
     int j=find(b,add(c,hex_neighbors[d])); if(j<0) continue;
     ++s.contacts;
-    bool match=edge(t,d)==edge(b[j].tile,(d+3)%6);
+    const Tile& other = b[j].tile;
+    const bool match = t.edge(d) == other.edge((d+3)%6);
+    s.lake_mouths[d] = match && t.edge(d) == 'W' && t.is_river() != other.is_river();
     s.edges[d]=match?1:-1; if(match) ++s.matches;
   }
   s.edge_points=s.matches*points_per_matching_edge;

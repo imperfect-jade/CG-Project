@@ -1,13 +1,14 @@
 #pragma once
 
 #include "hex_grid.hpp"
+#include "tile_templates.hpp"
 #include <array>
 #include <cstdint>
 #include <optional>
 #include <string_view>
 #include <vector>
 
-constexpr int normal_rules_version = 4;
+constexpr int normal_rules_version = 5;
 
 enum class QuestKind { Minimum, Exact };
 enum class QuestStatus { Active, Completed, Failed };
@@ -25,6 +26,9 @@ struct Tile {
   int template_index = 0;
   int rotation = 0;
   std::optional<Quest> quest;
+
+  char edge(int direction) const { return edges[(direction + rotation) % 6]; }
+  bool is_river() const { return tile_templates[template_index].river; }
 };
 
 struct PlacedTile {

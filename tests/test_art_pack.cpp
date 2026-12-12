@@ -33,8 +33,8 @@ int main(int argc, char** argv) {
   assert(bare.error.empty() && bare.models.empty());
   const auto fallback = build_decorations(layout,bare,catalog[0]);
   assert(autumn.size()==tile_templates.size() && spring.size()==tile_templates.size());
-  for (const TileTemplate& tile : tile_templates) {
-    const auto& key = tile.edges;
+  for (int i = 0; i < int(tile_templates.size()); ++i) {
+    const auto key = decoration_pose({tile_templates[i].edges, i}).key;
     const auto& mesh = autumn.at(key);
     assert(!mesh.empty() && mesh.size()%3==0 && !spring.at(key).empty());
     assert(!valley.at(key).empty() && valley.at(key).size()%3==0);
@@ -43,6 +43,17 @@ int main(int argc, char** argv) {
       assert(std::isfinite(v.position[1]));
       const auto& n = v.normal;
       assert(std::fabs(n[0]*n[0]+n[1]*n[1]+n[2]*n[2]-1)<.001f);
+    }
+  }
+  // A straight draw may bend around any corner. Reeds follow the actual water.
+  for (int a = 0; a < 6; ++a) {
+    for (int b = a+1; b < 6; ++b) {
+      Tile river{tile_templates[0].edges, 18, 1};
+      river.edges[a] = river.edges[b] = 'W';
+      const auto pose = decoration_pose(river);
+      assert(autumn.count(pose.key) && spring.count(pose.key));
+      for (int d = 0; d < 6; ++d)
+        assert((pose.key[(d+pose.rotation)%6] == 'R') == (river.edge(d) == 'W'));
     }
   }
   auto broken = catalog[1];

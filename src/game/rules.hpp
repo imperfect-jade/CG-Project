@@ -13,6 +13,7 @@ constexpr int max_active_quests = 2;
 
 struct PlacementScore {
   std::array<int, 6> edges{}; // 0 no contact, 1 match, -1 mismatch
+  std::array<bool, 6> lake_mouths{}; // matching water, one river and one lake
   int contacts = 0;
   int matches = 0;
   int edge_points = 0;

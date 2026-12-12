@@ -39,6 +39,20 @@ def ground(pattern, textures, x, z, props):
     size=textures['G'].shape[0]
     u,v=np.floor(x*size).astype(int)%size,np.floor(z*size).astype(int)%size
     grass=textures['G'][v,u]
+    if 'R' in pattern:
+        # The canonical layouts start at the west edge. Bend centres are
+        # intersections of the two edge lines, as in the runtime mesh.
+        span=pattern.rindex('R')-pattern.index('R')
+        if span==3:
+            distance=np.abs(z)
+        else:
+            r=.5 if span==1 else 1.5
+            distance=np.abs(np.hypot(x+math.sqrt(3)/2,z+r)-r)
+        rgb=grass.copy()
+        rgb[distance<.167]=[236,219,170]
+        water=distance<.135
+        rgb[water]=textures['W'][v[water],u[water]]
+        return Image.fromarray(rgb.astype('uint8'))
     surfaces={k:textures[k][v,u].copy() for k in set(pattern)}
     if 'V' in surfaces:
         dist=np.full_like(x,2.)

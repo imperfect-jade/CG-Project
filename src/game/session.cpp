@@ -1,7 +1,7 @@
 #include "session.hpp"
 #include "rules.hpp"
 
-#include "tile_templates.hpp"
+#include "river.hpp"
 
 #include <algorithm>
 #include <string>
@@ -105,13 +105,16 @@ void GameSession::move_cursor(int direction) {
   for (const auto& placed : board_) {
     if (within_board_margin(next.q-placed.coord.q, next.r-placed.coord.r)) {
       cursor_ = next;
+      if (current_ && current_->is_river()) orient_river(*current_, board_, cursor_, 0);
       return;
     }
   }
 }
 
 void GameSession::rotate(int steps) {
-  if (current_) current_->rotation = (current_->rotation + steps + 6) % 6;
+  if (!current_) return;
+  if (current_->is_river()) orient_river(*current_, board_, cursor_, steps);
+  else current_->rotation = (current_->rotation + steps + 6) % 6;
 }
 
 bool GameSession::can_place_at(HexCoord coord) const {
@@ -180,6 +183,7 @@ bool GameSession::place() {
                                placed_at.r + hex_neighbors[direction].r};
       if (can_place_at(candidate)) { cursor_ = candidate; break; }
     }
+    if (current_->is_river()) orient_river(*current_, board_, cursor_, 0);
   }
   return true;
 }

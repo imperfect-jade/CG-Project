@@ -1,4 +1,5 @@
 #include "terrain_mesh.hpp"
+#include "river_mesh.hpp"
 
 #include <cmath>
 
@@ -15,8 +16,8 @@ int group_for(char terrain) {
 }
 }
 
-TerrainMesh make_textured_tile(const std::array<char, 6>& edges, float radius, float height,
-                               const std::array<int,6>& contacts) {
+TerrainMesh make_textured_tile(const Tile& tile, float radius, float height,
+                               const PlacementScore& contacts) {
   TerrainMesh mesh;
   const float half = height * 0.5f;
   auto add = [&](float x, float y, float z, float nx, float ny, float nz,
@@ -37,17 +38,24 @@ TerrainMesh make_textured_tile(const std::array<char, 6>& edges, float radius, f
   unsigned short bottom_ring[6];
   for (int i = 0; i < 6; ++i)
     bottom_ring[i] = add(x[i], -half, z[i], 0, -1, 0, 0.72f, 0.61f, 0.46f);
+  if (tile.is_river())
+    append_river_surface(mesh, tile, contacts, radius, half);
   for (int i = 0; i < 6; ++i) {
     const int next = (i + 1) % 6;
-    const int group = group_for(edges[i]);
-    const auto center = add(0, half, 0, 0, 1, 0, 1, 1, 1);
-    const auto first = add(x[i], half, z[i], 0, 1, 0, 1, 1, 1);
-    const auto second = add(x[next], half, z[next], 0, 1, 0, 1, 1, 1);
-    triangle(group, center, second, first);
+    if (!tile.is_river()) {
+      if (contacts.lake_mouths[i]) {
+        append_lake_mouth(mesh, i, radius, half);
+      } else {
+        const auto center = add(0, half, 0, 0, 1, 0, 1, 1, 1);
+        const auto first = add(x[i], half, z[i], 0, 1, 0, 1, 1, 1);
+        const auto second = add(x[next], half, z[next], 0, 1, 0, 1, 1, 1);
+        triangle(group_for(tile.edge(i)), center, second, first);
+      }
+    }
     triangle(4, bottom, bottom_ring[i], bottom_ring[next]);
-    if (contacts[i] != 0) {
+    if (contacts.edges[i] != 0) {
       // Each shore owns its half-strip. Shared faces inside the board are omitted.
-      if (contacts[i] < 0) {
+      if (contacts.edges[i] < 0) {
         constexpr float inner = .976f;
         constexpr float lift = .002f;
         const auto a = add(x[i],half+lift,z[i],0,1,0,.68f,.57f,.40f);

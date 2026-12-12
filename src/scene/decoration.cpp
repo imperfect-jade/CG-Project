@@ -1,10 +1,21 @@
 #include "decoration.hpp"
+#include "game/river.hpp"
 #include "io/obj_model.hpp"
 #include "picojson.h"
 #include <algorithm>
 #include <cmath>
 #include <fstream>
 #include <stdexcept>
+
+DecorationPose decoration_pose(const Tile& tile) {
+  if (!tile.is_river()) return {tile.edges, tile.rotation};
+  // The three bank layouts all start on the west edge, regardless of the
+  // shape originally drawn. R only identifies narrow mouths in the art file.
+  const auto bend = river_bend(tile);
+  DecorationPose pose{{'G','G','R','G','G','G'}, (2 - bend.start + 6) % 6};
+  pose.key[2 + bend.span] = 'R';
+  return pose;
+}
 
 DecorationMeshes build_decorations(const std::filesystem::path& layout, const ArtPack& pack,
                                    const ArtPack& defaults) {
