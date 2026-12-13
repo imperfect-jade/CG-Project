@@ -1,6 +1,7 @@
 #include "app/app_state.hpp"
 #include "scene/hex_mesh.hpp"
 #include "scene/camera.hpp"
+#include "scene/menu_scene.hpp"
 #include "game/session.hpp"
 #include "app/hold_motion.hpp"
 
@@ -41,6 +42,102 @@ int main() {
   camera.zoom(100.0f);
   assert(camera.distance == 3.0f);
   for (float value : camera.view_matrix()) assert(std::isfinite(value));
+
+  MenuScene scene;
+  const auto window = scene.advance(0,1.2f);
+  assert(window.duck[1] > .08f && window.duck[1] < .12f);
+  MenuScene signs;
+  const auto door=signs.advance(0,.5f,MenuLayer::Door);
+  assert(door.camera.target[0]<window.camera.target[0] && signs.reveal(2)==1);
+  signs.advance(0,.08f,MenuLayer::Door,1);
+  const float between=signs.focus(1);
+  assert(between>0 && between<1);
+  signs.advance(0,0,MenuLayer::Door,0);
+  assert(signs.focus(1)==between);
+  signs.advance(0,.2f,MenuLayer::Seed,7);
+  assert(signs.reveal(0)>signs.reveal(1) && signs.focus(7)==1);
+  const auto returned=signs.advance(0,.5f);
+  assert(returned.camera.target==window.camera.target);
+  for (auto layer : {MenuLayer::Door,MenuLayer::Roof}) {
+    MenuScene submenu;
+    const int selection=layer==MenuLayer::Door?0:2;
+    submenu.advance(selection,1.2f,layer,0);
+    const auto first=submenu.pose();
+    assert(first.anchor_x<0);
+    for (int item : {1,2,0}) {
+      const auto before=submenu.pose();
+      for (int frame=0;frame<8;++frame) {
+        submenu.advance(selection,.05f,layer,item);
+        const auto& pose=submenu.pose();
+        assert(std::abs(pose.anchor_x-first.anchor_x)<.04f);
+        assert(std::abs(pose.height-first.height)<.05f);
+        assert(std::abs(pose.camera.azimuth-first.camera.azimuth)<.25f);
+        assert(std::abs(pose.camera.distance-first.camera.distance)<.05f);
+      }
+      assert(submenu.pose().camera.azimuth!=before.camera.azimuth);
+    }
+  }
+  MenuScene pause;
+  pause.advance(0,.6f,MenuLayer::Pause,0);
+  const auto fixed=pause.pose();
+  assert(fixed.anchor_x<0);
+  for (int item : {1,0}) {
+    for (int frame=0;frame<10;++frame) {
+      pause.advance(0,.05f,MenuLayer::Pause,item);
+      assert(pause.opening()==1 && pause.pose().anchor_x==fixed.anchor_x);
+      assert(pause.pose().height==fixed.height && pause.pose().lean==fixed.lean);
+    }
+    assert(pause.focus(item)==1);
+  }
+  const auto moving = scene.advance(1,.25f);
+  const float lift=scene.lift(1);
+  assert(lift>1 && scene.direction()==1 && scene.leaf_time()<1);
+  const auto interrupted = scene.advance(2,0);
+  assert(scene.lift(1)==lift && scene.lift(2)==0);
+  assert(moving.camera.target == interrupted.camera.target);
+  assert(moving.duck == interrupted.duck);
+  const auto roof = scene.advance(2,1.2f);
+  assert(roof.elevation < 0 && roof.duck[1] > .38f);
+  const auto field = scene.advance(1,1.2f);
+  assert(scene.direction()==-1 && std::abs(scene.lift(1)-1)<.001f);
+  assert(field.duck[1] < .01f && field.camera.distance > window.camera.distance);
+  const auto farewell = scene.advance(3,.35f);
+  assert(farewell.camera.distance == field.camera.distance && farewell.facing != field.facing);
+  const auto village = scene.advance(3,1.4f);
+  assert(village.camera.distance > field.camera.distance && scene.progress()==1);
+  // Keep the top of the duck on screen throughout the lawn-to-roof jump.
+  scene.advance(1,1.5f);
+  for (int i=0;i<60;++i) {
+    const auto shot = scene.advance(2,1.f/60);
+    const auto view = shot.camera.view_matrix(shot.elevation);
+    const auto& p = shot.duck;
+    const float top = view[1]*p[0]+view[5]*(p[1]+.06f)+view[9]*p[2]+view[13];
+    const float z = view[2]*p[0]+view[6]*(p[1]+.06f)+view[10]*p[2]+view[14];
+    assert(2.55f*top < -z);
+  }
+  const auto ground = menu_ground();
+  for (const auto& group : ground.indices)
+    for (auto index : group) assert(index < ground.vertices.size());
+
+  BoardEntrance entrance;
+  assert(!entrance.active() && entrance.hud()==1);
+  entrance.time=0;
+  assert(entrance.active() && entrance.pane_radius()==0 && entrance.hud()==0);
+  auto shot=window;
+  entrance.approach(shot);
+  assert(shot.camera.target==window.camera.target);
+  entrance.advance(1.f);
+  entrance.approach(shot);
+  assert(shot.camera.distance<.02f && entrance.pane_radius()>.01f && entrance.rise()==0);
+  const Camera destination;
+  assert(entrance.board_camera(destination).distance<1);
+  entrance.advance(1.3f);
+  assert(entrance.rise()>.9f && entrance.hud()>0 && entrance.hud()<1);
+  entrance.advance(.5f);
+  assert(!entrance.active() && entrance.hud()==1);
+  const auto landed=entrance.board_camera(destination);
+  assert(std::abs(landed.distance-destination.distance)<.001f);
+  assert(std::abs(landed.target[0]-destination.target[0])<.001f);
 
   const Mesh mesh = make_hex_prism(1.0f, 0.25f);
   assert(mesh.indices.size() == 72); // six top, six bottom, twelve side triangles

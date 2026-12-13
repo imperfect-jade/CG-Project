@@ -2,6 +2,7 @@
 #include "app/app_state.hpp"
 #include "scene/hex_mesh.hpp"
 #include "scene/camera.hpp"
+#include "scene/menu_scene.hpp"
 #include "app/normal_flow.hpp"
 #include "scene/terrain_mesh.hpp"
 
@@ -17,7 +18,8 @@ class Renderer {
  public:
   bool init(const Mesh& mesh, const std::string& asset_dir, std::string& error);
   void draw(const AppState& state, const NormalFlow& flow, const Camera& camera,
-            int width, int height, float award_time, const Music& music);
+            int width, int height, float award_time, const Music& music, float seconds,
+            const BoardEntrance& entrance);
   void shutdown();
   void enter_materials() { selected_pack_ = active_pack_; }
   void move_material(int step);
@@ -81,22 +83,25 @@ class Renderer {
     std::array<GLsizei, 5> count{};
   };
   struct PropBuffer { GLuint vertex = 0; GLsizei count = 0; };
-  using PropBuffers = std::map<std::array<char,6>,PropBuffer>;
+  struct PropBuffers {
+    std::map<std::array<char,6>,PropBuffer> tiles;
+    PropBuffer village, duck;
+  };
   PropBuffers decorations_;
   std::filesystem::path layout_;
   void release_decorations(PropBuffers& buffers);
   void bind_vertices(GLuint buffer);
+  void draw_props(const PropBuffer& props);
   void draw_decorations(const Tile& tile);
   void upload(GpuMesh& gpu, const TerrainMesh& mesh);
   void draw_mesh(const GpuMesh& mesh, bool textured);
   void draw_normal(const NormalFlow& flow, const Camera& camera, int width, int height,
-                   float award_time);
+                   float award_time, const BoardEntrance& entrance);
   GLuint program_ = 0;
   GLuint vertex_buffer_ = 0;
   GLuint index_buffer_ = 0;
   GLsizei index_count_ = 0;
-  std::array<GLsizei, 6> label_start_{};
-  std::array<GLsizei, 6> label_count_{};
+  GLsizei creative_count_ = 0;
   GLint mvp_location_ = -1;
   GLint offset_location_ = -1;
   GLint tint_location_ = -1;
@@ -105,6 +110,11 @@ class Renderer {
   std::vector<unsigned char> title_glyphs_;
   float backdrop_aspect_ = 0;
   GpuMesh backdrop_quad_;
+  GpuMesh menu_ground_, menu_sky_;
+  MenuScene menu_, pause_signs_;
+  void draw_menu(const AppState& state, const NormalFlow& flow, int width, int height,
+                 float seconds, const BoardEntrance& entrance, const Music& music);
+  void draw_sky(float opacity);
   void backdrop(int width, int height, float brightness);
   void music_panel(TerrainMesh& panel, const Music& music, int row, float aspect);
   std::array<GLuint, 5> textures_{};

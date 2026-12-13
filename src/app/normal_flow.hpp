@@ -13,6 +13,9 @@ class NormalFlow {
  public:
   void enter();
   NormalPage page() const { return page_; }
+  bool choosing_game() const {
+    return page_==NormalPage::Entry || page_==NormalPage::SeedEntry || page_==NormalPage::ConfirmNew;
+  }
   int entry_count() const { return game_ ? 3 : 2; }
   int entry_selection() const { return entry_selection_; }
   int pause_selection() const { return pause_selection_; }

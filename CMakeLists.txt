@@ -18,6 +18,7 @@ endif()
 
 add_library(hexhaven_core src/assets/art_pack.cpp src/io/obj_model.cpp src/scene/decoration.cpp src/scene/hex_mesh.cpp src/scene/terrain_mesh.cpp src/scene/camera.cpp src/game/rules.cpp src/game/session.cpp src/app/app_state.cpp src/app/normal_flow.cpp)
 target_include_directories(hexhaven_core PUBLIC src PRIVATE third_party)
+target_sources(hexhaven_core PRIVATE src/scene/menu_scene.cpp)
 add_executable(hexhaven src/app/main.cpp src/audio/music.cpp src/render/renderer.cpp)
 target_include_directories(hexhaven PRIVATE src third_party)
 if(MINGW)

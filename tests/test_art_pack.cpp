@@ -29,12 +29,18 @@ int main(int argc, char** argv) {
   const auto bare = read_art_pack(packs.parent_path().parent_path()/"tests"/"fixtures"/"test_placeholder");
   assert(bare.error.empty() && bare.models.empty());
   const auto fallback = build_decorations(layout,bare,catalog[0]);
-  assert(autumn.size()==tile_templates.size() && spring.size()==tile_templates.size());
+  assert(autumn.tiles.size()==tile_templates.size() && spring.tiles.size()==tile_templates.size());
+  for (const auto* set : {&autumn,&spring,&fallback}) {
+    assert(!set->village.empty() && !set->duck.empty());
+    assert(set->village.size()%3==0 && set->duck.size()%3==0);
+  }
+  assert(autumn.village.size()==fallback.village.size());
+  assert(autumn.duck.size()==fallback.duck.size());
   for (const TileTemplate& tile : tile_templates) {
     const auto& key = tile.edges;
-    const auto& mesh = autumn.at(key);
-    assert(!mesh.empty() && mesh.size()%3==0 && !spring.at(key).empty());
-    assert(mesh.size()==fallback.at(key).size());
+    const auto& mesh = autumn.tiles.at(key);
+    assert(!mesh.empty() && mesh.size()%3==0 && !spring.tiles.at(key).empty());
+    assert(mesh.size()==fallback.tiles.at(key).size());
     for (const auto& v : mesh) {
       assert(std::isfinite(v.position[1]));
       const auto& n = v.normal;

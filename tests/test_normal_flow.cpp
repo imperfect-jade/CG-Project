@@ -5,14 +5,17 @@
 int main() {
   NormalFlow flow;
   flow.enter();
+  assert(flow.choosing_game());
   assert(flow.page() == NormalPage::Entry && flow.entry_count() == 2);
   flow.entry_confirm(12345678);
+  assert(!flow.choosing_game());
   assert(flow.page() == NormalPage::Playing);
   assert(flow.game()->seed() == 12345678);
   assert(flow.place());
   assert(flow.game()->remaining() >= 19);
   flow.back();
   assert(flow.page() == NormalPage::Paused);
+  assert(!flow.choosing_game());
   flow.pause_move(1);
   assert(flow.pause_confirm()); // Return to the outer main menu.
   flow.enter();
@@ -24,6 +27,7 @@ int main() {
   flow.entry_move(-1); // Wrap from Continue to Seed Entry.
   flow.entry_confirm(99);
   assert(flow.page() == NormalPage::SeedEntry);
+  assert(flow.choosing_game());
   assert(flow.seed_text() == "00000000");
   flow.seed_change_digit(-1);
   assert(flow.seed_text() == "90000000");
@@ -33,6 +37,7 @@ int main() {
   assert(flow.seed_text() == "01000000");
   flow.seed_confirm();
   assert(flow.page() == NormalPage::ConfirmNew);
+  assert(flow.choosing_game());
   assert(flow.game()->seed() == 12345678);
   flow.back();
   assert(flow.page() == NormalPage::SeedEntry);

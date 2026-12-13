@@ -11,6 +11,7 @@ class Music {
   void init(const std::filesystem::path& assets);
   void toggle();
   void update();
+  void rustle();
   void select_track(int index);
   void toggle_repeat();
   bool repeats_one() const { return repeat_one_; }
@@ -23,6 +24,7 @@ class Music {
 
  private:
   void play_next();
+  bool open_audio(int rate, int channels);
   void save() const;
   static void SDLCALL fill(void* user, Uint8* buffer, int bytes);
   std::vector<std::filesystem::path> tracks_;
@@ -33,6 +35,8 @@ class Music {
   size_t next_ = 0;
   bool enabled_ = true;
   SDL_AudioDeviceID device_ = 0;
+  std::vector<Sint16> paper_;
+  size_t paper_position_ = 0;
   drmp3 decoder_{};
   std::atomic<bool> ended_{false};
   std::string status_;
