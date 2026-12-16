@@ -1,6 +1,6 @@
 # 首批稀有地标美术交付清单
 
-默认包已交付八种地标的九个主体模型和十组布景。水磨坊与水轮分件，支持三种河形。玩法和界面接入待完成。解锁条件以[稀有地标设计](RARE_LANDMARKS_DESIGN.md)为准。已完成的槽位在 [valley 清单](../assets/packs/valley/manifest.json) 注册。
+默认包已交付八种地标的九个主体模型和十组布景。水磨坊与水轮分件，支持三种河形。Normal 已接入棋盘、候选、预告与解锁提示。解锁条件以[稀有地标设计](RARE_LANDMARKS_DESIGN.md)为准。已完成的槽位在 [valley 清单](../assets/packs/valley/manifest.json) 注册。
 
 ## 一、模型与构图
 
@@ -58,7 +58,7 @@
 | 旅行者营地 | 0 | 0 | 180° |
 | 熊的栖息地 | −0.144 | 0.092 | −120° |
 
-普通块调用 `decoration_pose(tile)`。地标块由玩法提供稳定的槽位 ID，例如 `decoration_pose(tile, "landmark.town_hall")` 或 `decoration_pose(tile, "landmark.watermill")`，直接使用返回的布景键和旋转。水磨坊由实际河口选择三种布景，调用方无需拼后缀。地标身份、解锁、任务气泡和收藏页仍待玩法与界面接入。
+普通块调用 `decoration_pose(tile)`。地标块由玩法提供稳定的槽位 ID，例如 `decoration_pose(tile, "landmark.town_hall")` 或 `decoration_pose(tile, "landmark.watermill")`，直接使用返回的布景键和旋转。水磨坊由实际河口选择三种布景，调用方无需拼后缀。地标身份、解锁和任务气泡已接入 Normal。收藏页待界面阶段实现。
 
 ## 五、联合验收
 

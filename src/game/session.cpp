@@ -22,10 +22,14 @@ int GameSession::roll(int bound) {
 }
 
 int GameSession::weighted_template(std::string_view required) {
-  std::array<int, tile_templates.size()> cumulative{};
+  std::array<int, tile_templates.size()+landmarks.size()> cumulative{};
   int total = 0;
-  for (std::size_t i = 0; i < tile_templates.size(); ++i) {
-    const TileTemplate& tile = tile_templates[i];
+  for (std::size_t i = 0; i < cumulative.size(); ++i) {
+    if (i >= tile_templates.size() && !opening_.unlocked[i-tile_templates.size()]) {
+      cumulative[i] = total;
+      continue;
+    }
+    const TileTemplate& tile = tile_definition(i);
     const std::string_view edges(tile.edges.data(), tile.edges.size());
     if (required.find_first_not_of(edges) == std::string_view::npos)
       total += tile.weight;
@@ -69,7 +73,7 @@ Tile GameSession::draw_tile() {
       next_quest_draw_ = draw_count_ + 4 + roll(3);
       reserved_count_ = std::max(reserved_count_, target_size - 1);
       const int index = weighted_template(std::string_view(&target, 1));
-      return {tile_templates[index].edges, index, 0, Quest{kind, target, target_size}};
+      return {tile_definition(index).edges, index, 0, Quest{kind, target, target_size}};
     }
   }
   int index;
@@ -77,21 +81,15 @@ Tile GameSession::draw_tile() {
     index = shared_reserve_template();
     --reserved_count_;
   } else index = weighted_template();
-  return {tile_templates[index].edges, index, 0};
+  return {tile_definition(index).edges, index, 0};
 }
 
-void GameSession::new_game(std::uint32_t seed) {
+void GameSession::new_game(std::uint32_t seed, PlayerProfile profile) {
+  *this = GameSession{};
+  opening_ = achievements_.profile = profile;
   seed_ = seed;
   rng_state_ = seed;
-  draw_count_ = 0;
-  stock_ = initial_tile_stock;
-  remaining_ = initial_tile_stock;
-  score_ = 0;
-  last_award_ = {};
-  highlight_tasks_ = false;
-  reserved_count_ = 0;
-  completed_quests_ = completed_flags_ = 0;
-  historical_max_ = {};
+  stock_ = remaining_ = initial_tile_stock;
   next_quest_draw_ = 4 + roll(3);
   board_ = {{{0, 0}, {tile_templates[0].edges, 0, 0}}};
   cursor_ = {1, 0};
@@ -172,11 +170,24 @@ bool GameSession::place() {
   score_ += last_award_.total_points();
   stock_ += last_award_.bonus_tiles + last_award_.milestone_tiles;
   remaining_ += last_award_.bonus_tiles + last_award_.milestone_tiles;
-  current_ = next_;
-  next_.reset();
+  const auto first = discoveries().size();
+  achievements_.record(after, predicted.completed_quests, last_award_.compact_points > 0);
+  for (auto i=first; i<discoveries().size(); ++i) {
+    const Landmark id = discoveries()[i];
+    rewards_.push_back({definition(id).tile.edges, base_template_count + static_cast<int>(id)});
+    ++remaining_;
+  }
+
+  if (!rewards_.empty()) {
+    current_ = rewards_.front();
+    rewards_.pop_front();
+  } else {
+    current_ = next_;
+    next_.reset();
+  }
   if (active_quest_count() == 0) reserved_count_ = 0;
   if (!current_ && stock_ > 0) current_ = draw_tile();
-  next_ = stock_ > 0 ? std::optional<Tile>(draw_tile()) : std::nullopt;
+  if (!next_ && stock_ > 0) next_ = draw_tile();
   if (current_) {
     for (int direction : {5, 0, 1, 2, 3, 4}) {
       const HexCoord candidate{placed_at.q + hex_neighbors[direction].q,

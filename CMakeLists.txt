@@ -16,10 +16,10 @@ else()
   set(SDL_TARGET PkgConfig::SDL2)
 endif()
 
-add_library(hexhaven_core src/assets/art_pack.cpp src/io/obj_model.cpp
+add_library(hexhaven_core src/assets/art_pack.cpp src/io/obj_model.cpp src/io/player_profile.cpp
   src/scene/decoration.cpp src/scene/hex_mesh.cpp src/scene/terrain_mesh.cpp
   src/scene/river_mesh.cpp src/scene/camera.cpp
-  src/game/rules.cpp src/game/river.cpp src/game/session.cpp
+  src/game/landmarks.cpp src/game/rules.cpp src/game/river.cpp src/game/session.cpp
   src/app/app_state.cpp src/app/normal_flow.cpp)
 target_include_directories(hexhaven_core PUBLIC src PRIVATE third_party)
 target_sources(hexhaven_core PRIVATE src/scene/menu_scene.cpp)
@@ -58,6 +58,12 @@ include(CTest)
 if(BUILD_TESTING)
   # These test programs use assert both to perform moves and to verify them.
   add_compile_options(-UNDEBUG)
+  add_executable(test_landmarks tests/test_landmarks.cpp)
+  target_link_libraries(test_landmarks PRIVATE hexhaven_core)
+  if(MINGW)
+    copy_mingw_runtime(test_landmarks)
+  endif()
+  add_test(NAME landmarks COMMAND test_landmarks)
   add_executable(test_art_pack tests/test_art_pack.cpp)
   target_link_libraries(test_art_pack PRIVATE hexhaven_core)
   if(MINGW)

@@ -1,4 +1,25 @@
 #include "normal_flow.hpp"
+#include "io/player_profile.hpp"
+
+void NormalFlow::open_profile(const std::filesystem::path& path) {
+  profile_error_ = !load_profile(path,profile_);
+  // A damaged file must not be overwritten by an empty profile.
+  if (!profile_error_) profile_path_ = path;
+}
+
+const LandmarkDefinition* NormalFlow::notice() const {
+  if (!game_ || notice_index_ >= game_->discoveries().size()) return nullptr;
+  return &definition(game_->discoveries()[notice_index_]);
+}
+
+void NormalFlow::advance_notice(float seconds) {
+  if (!notice()) return;
+  notice_time_ += seconds;
+  if (notice_time_ >= 2.f) {
+    ++notice_index_;
+    notice_time_ = 0;
+  }
+}
 
 void NormalFlow::enter() {
   page_ = NormalPage::Entry;
@@ -50,7 +71,9 @@ void NormalFlow::seed_confirm() {
 
 void NormalFlow::confirm_new() {
   game_.emplace();
-  game_->new_game(pending_seed_);
+  game_->new_game(pending_seed_,profile_);
+  notice_index_ = 0;
+  notice_time_ = 0;
   page_ = NormalPage::Playing;
 }
 
@@ -69,7 +92,10 @@ bool NormalFlow::pause_confirm() {
 
 void NormalFlow::back() {
   if (page_ == NormalPage::ConfirmNew) page_ = pending_from_seed_ ? NormalPage::SeedEntry : NormalPage::Entry;
-  else if (page_ == NormalPage::SeedEntry || page_ == NormalPage::Finished) enter();
+  else if (page_ == NormalPage::Finished) {
+    game_.reset();
+    enter();
+  } else if (page_ == NormalPage::SeedEntry) enter();
   else if (page_ == NormalPage::Playing) {
     page_ = NormalPage::Paused;
     pause_selection_ = 0;
@@ -78,6 +104,8 @@ void NormalFlow::back() {
 
 bool NormalFlow::place() {
   if (page_ != NormalPage::Playing || !game_->place()) return false;
+  profile_ = game_->profile();
+  if (!profile_path_.empty()) profile_error_ = !save_profile(profile_path_,profile_);
   if (!game_->current()) page_ = NormalPage::Finished;
   return true;
 }

@@ -83,7 +83,7 @@ class Renderer {
     std::array<GLsizei, terrain_groups> start{};
     std::array<GLsizei, terrain_groups> count{};
   };
-  struct PropBuffer { GLuint vertex = 0; GLsizei count = 0; };
+  struct PropBuffer { GLuint vertex = 0; GLsizei count = 0; float top = 0; };
   struct PropBuffers {
     std::map<std::string,PropBuffer> tiles;
     PropBuffer village, duck;
@@ -127,6 +127,7 @@ class Renderer {
   std::vector<GpuMesh> board_batches_;
   std::size_t board_batch_count_ = 0;
   GpuMesh current_gpu_, next_gpu_, marker_gpu_, hud_gpu_, award_gpu_;
+  std::bitset<landmarks.size()> cached_unlocks_;
   std::size_t cached_board_size_ = 0;
   int cached_draw_count_ = -1;
   std::uint32_t cached_seed_ = 0;

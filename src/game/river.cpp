@@ -43,7 +43,7 @@ RiverBend river_bend(const Tile& tile) {
 void orient_river(Tile& tile, const std::vector<PlacedTile>& board, HexCoord coord, int steps) {
   const Route previous = outlets(tile);
   tile.rotation = (tile.rotation + steps + 6) % 6;
-  tile.edges = tile_templates[tile.template_index].edges;
+  tile.edges = tile_definition(tile.template_index).edges;
   const Route preferred = outlets(tile);
   std::vector<int> rivers, lakes, empty;
   for (int d = 0; d < 6; ++d) {

@@ -424,6 +424,7 @@ bool Renderer::activate_pack(int index, std::string& error) {
       gl_.buffer_data(GL_ARRAY_BUFFER,vertices.size()*sizeof(TerrainVertex),vertices.data(),GL_STATIC_DRAW);
       if (gl_.get_error()!=GL_NO_ERROR) throw std::runtime_error("Decoration upload failed");
       gpu.count = static_cast<GLsizei>(vertices.size());
+      for (const auto& vertex : vertices) gpu.top = std::max(gpu.top,vertex.position[1]);
     };
     for (const auto& entry : meshes.tiles) stage(props.tiles[entry.first],entry.second);
     stage(props.village,meshes.village);
@@ -1043,7 +1044,7 @@ void Renderer::bind_vertices(GLuint buffer) {
 }
 
 void Renderer::draw_decorations(const Tile& tile) {
-  const auto pose = decoration_pose(tile);
+  const auto pose = decoration_pose(tile,tile.landmark_id());
   draw_props(pose.key,pose.rotation);
 }
 
@@ -1089,7 +1090,8 @@ void Renderer::draw_mesh(const GpuMesh& mesh, bool textured) {
 
 void Renderer::prepare_tiles(const GameSession& game, bool joined) {
   const bool changed = cached_seed_ != game.seed() || cached_draw_count_ != game.draw_count() ||
-                       cached_board_size_ != game.board().size();
+                       cached_board_size_ != game.board().size() ||
+                       cached_unlocks_ != game.opening_profile().unlocked;
   std::array<char, 6> edges{};
   if (game.current())
     for (int d = 0; d < 6; ++d) edges[d] = game.current()->edge(d);
@@ -1125,6 +1127,7 @@ void Renderer::prepare_tiles(const GameSession& game, bool joined) {
     upload(current_gpu_, make_textured_tile(*game.current(), 1.f, .28f));
   if (changed && game.next())
     upload(next_gpu_, make_textured_tile(*game.next(), 1.f, .28f));
+  cached_unlocks_ = game.opening_profile().unlocked;
   cached_seed_ = game.seed();
   cached_draw_count_ = game.draw_count();
   cached_board_size_ = game.board().size();
@@ -1238,11 +1241,15 @@ void Renderer::draw_normal(const NormalFlow& flow, const Camera& source, int wid
       gl_.clear(GL_DEPTH_BUFFER_BIT);
       gl_.disable(GL_SCISSOR_TEST);
       gl_.viewport(x, y, panel, panel);
-      const int layers = std::min(game->stock(), 3);
+      const int layers = std::min(game->remaining()-2, 3);
       constexpr float tileHeight = .28f;
       Camera preview;
       preview.target = {0, -.5f * layers * tileHeight, 0};
       preview.distance = 2.85f;
+      if (game->next()->template_index >= base_template_count) {
+        preview.target[1] += .26f;
+        preview.distance = 3.30f;
+      }
       const Matrix preview_projection = {f, 0, 0, 0, 0, f, 0, 0,
                                          0, 0, -1.002002f, -1, 0, 0, -0.2002002f, 0};
       const Matrix preview_view = preview.view_matrix();
@@ -1271,9 +1278,9 @@ void Renderer::draw_normal(const NormalFlow& flow, const Camera& source, int wid
   if (flow.page() == NormalPage::Playing) {
     for (std::size_t i = 0; i <= game->board().size(); ++i) {
       const bool candidate=i==game->board().size();
-      const Quest* q=candidate
-          ? (game->current()&&game->current()->quest ? &*game->current()->quest : nullptr)
-          : (game->board()[i].tile.quest ? &*game->board()[i].tile.quest : nullptr);
+      if (candidate && !game->current()) continue;
+      const Tile& tile = candidate ? *game->current() : game->board()[i].tile;
+      const auto& q = tile.quest;
       if(!q || (q->status!=QuestStatus::Active && !q->flag)) continue;
       QuestProgress p=candidate?QuestProgress{}
           :quest_progress(game->board(),regions,i);
@@ -1282,7 +1289,16 @@ void Renderer::draw_normal(const NormalFlow& flow, const Camera& source, int wid
         if(o.tile_index==i) {outcome=&o;break;}
       const HexCoord c=candidate?game->cursor():game->board()[i].coord;
       float x, y;
-      if (!project_tile(mvp, c, candidate && !joined ? 1.12f : .80f, x, y)) continue;
+      const float lift = candidate && !joined ? .38f : 0.f;
+      if (!project_tile(mvp,c,.80f+lift,x,y)) continue;
+      if (tile.template_index >= base_template_count) {
+        const auto pose = decoration_pose(tile,tile.landmark_id());
+        const float top = decorations_.tiles.at(pose.key).top;
+        float roof_x, roof_y;
+        if (project_tile(mvp,c,top+lift+.10f,roof_x,roof_y))
+          y = std::max(y,roof_y);
+      }
+      y = std::min(y,.90f);
       const int remaining = q->flag ? (outcome ? outcome->open_edges : p.open_edges)
           : outcome ? outcome->remaining : candidate ? q->target : p.remaining;
       quest_badge(hud, x, y, aspect, *q, remaining, outcome);
@@ -1291,7 +1307,9 @@ void Renderer::draw_normal(const NormalFlow& flow, const Camera& source, int wid
 
   const bool paused = flow.page() == NormalPage::Paused;
   const bool finished = flow.page() == NormalPage::Finished;
-  if (finished) rounded_panel(hud,-.48f,-.56f,.96f,1.01f,.055f,aspect,parchment);
+  const float extra = finished && !game->discoveries().empty()
+      ? .10f + .092f*((game->discoveries().size()+1)/2) : 0.f;
+  if (finished) rounded_panel(hud,-.48f,-.56f-extra/2,.96f,1.01f+extra,.055f,aspect,parchment);
   auto centered_text = [&](const std::string& label, float y, float pixel, Color color) {
     append_text(hud,label,-.5f*(6*label.size()-1)*pixel,y,pixel,color);
   };
@@ -1300,6 +1318,15 @@ void Renderer::draw_normal(const NormalFlow& flow, const Camera& source, int wid
     centered_text(label,y,.0077f,selected ? parchment : ink);
   };
   if (flow.page() == NormalPage::Playing) {
+    if (const auto* item = flow.notice()) {
+      rounded_panel(hud,-.95f,.76f,.86f,.18f,.05f,aspect,pine);
+      sign_text(hud,title_glyphs_,U"解锁",-.805f,.85f,.0044f,aspect,gold);
+      sign_text(hud,title_glyphs_,item->name,-.40f,.85f,.0047f,aspect,parchment);
+    }
+    if (flow.profile_error()) {
+      rounded_panel(hud,-.95f,-.93f,.83f,.115f,.035f,aspect,ink);
+      sign_text(hud,title_glyphs_,U"成就档案未保存",-.535f,-.87f,.0046f,aspect,gold);
+    }
     const std::string total = std::to_string(game->score());
     const std::string pending = joined ? "+" + std::to_string(forecast.total_points()) : "";
     const float extra = joined ? .03f + .036f * pending.size() : 0.f;
@@ -1328,6 +1355,7 @@ void Renderer::draw_normal(const NormalFlow& flow, const Camera& source, int wid
     rounded_panel(hud,.21f,-.925f,.745f,.125f,.038f,aspect,parchment);
     append_text(hud,seed.str(),.248f,-.884f,.0049f,ink);
   } else if (finished) {
+    const auto first = hud.vertices.size();
     append_text(hud,"FINAL SCORE",-.231f,.30f,.007f,ink);
     const std::string score = std::to_string(game->score());
     append_text(hud,score,-.039f*score.size(),.13f,.013f,pine);
@@ -1339,7 +1367,14 @@ void Renderer::draw_normal(const NormalFlow& flow, const Camera& source, int wid
     stat("TASKS TOTAL",game->completed_total(),-.035f);
     stat("NUMBER QUESTS",game->completed_quests(),-.15f);
     stat("FLAGS",game->completed_flags(),-.265f);
-    dialog_button("BACK",-.445f,true);
+    if (extra > 0) {
+      sign_text(hud,title_glyphs_,U"本局新解锁",0,-.335f,.0039f,aspect,pine);
+      for (std::size_t i=0; i<game->discoveries().size(); ++i)
+        sign_text(hud,title_glyphs_,definition(game->discoveries()[i]).name,
+                  i%2 ? .22f : -.22f,-.43f-.092f*(i/2),.00355f,aspect,ink);
+    }
+    dialog_button("BACK",-.445f-extra,true);
+    for (auto i=first; i<hud.vertices.size(); ++i) hud.vertices[i].position[1]+=extra/2;
   }
   if (flow.page() == NormalPage::Playing && award_time > 0 && game->board().size() > 1) {
     float x, y;

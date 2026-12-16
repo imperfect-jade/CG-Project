@@ -85,6 +85,7 @@ int main(int argc, char** argv) {
   music.init(std::filesystem::u8path(assets));
   AppState state;
   NormalFlow flow;
+  if (!smoke) flow.open_profile(std::filesystem::u8path(assets).parent_path()/"player.profile");
   Camera camera;
   BoardEntrance entrance;
   std::array<HoldMotion, 4> camera_holds;
@@ -102,9 +103,10 @@ int main(int argc, char** argv) {
     cursor_held = false;
   };
   auto place = [&] {
+    const auto previous = flow.game()->discoveries().size();
     if (!flow.place()) return;
     award_time = 1.0f;
-    if (flow.game()->last_award().is_major_reward()) rumble.pulse();
+    if (flow.game()->last_award().is_major_reward() || flow.game()->discoveries().size()!=previous) rumble.pulse();
   };
   auto confirm = [&] {
     if (state.screen == Screen::Music) {
@@ -269,6 +271,7 @@ int main(int argc, char** argv) {
     entrance.advance(seconds);
     award_time = std::fmax(0.0f, award_time - seconds);
     if (!entrance.active() && state.screen == Screen::Normal && flow.page() == NormalPage::Playing) {
+      flow.advance_notice(seconds);
       const Uint8* keys = SDL_GetKeyboardState(nullptr);
       auto held = [&](SDL_Scancode key, SDL_GameControllerButton button) {
         return keys[key] || (controller && SDL_GameControllerGetButton(controller, button));

@@ -57,6 +57,7 @@ struct RegionInfo {
   char terrain = 'F';
   int size = 0;
   int open_edges = 0;
+  int rivers = 0;
 };
 
 struct RegionMap {

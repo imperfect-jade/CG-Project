@@ -128,7 +128,7 @@ void bridge_or_extend() {
 
 int main() {
   bridge_or_extend();
-  assert(normal_rules_version == 5);
+  assert(normal_rules_version == 6);
   switch_lakes();
   shared_lake();
   continue_bends();

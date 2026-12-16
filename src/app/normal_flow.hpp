@@ -3,6 +3,7 @@
 #include "game/session.hpp"
 
 #include <array>
+#include <filesystem>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -11,6 +12,10 @@ enum class NormalPage { Entry, SeedEntry, ConfirmNew, Playing, Paused, Finished 
 
 class NormalFlow {
  public:
+  void open_profile(const std::filesystem::path& path);
+  bool profile_error() const { return profile_error_; }
+  void advance_notice(float seconds);
+  const LandmarkDefinition* notice() const;
   void enter();
   NormalPage page() const { return page_; }
   bool choosing_game() const {
@@ -36,6 +41,11 @@ class NormalFlow {
   bool place();
 
  private:
+  PlayerProfile profile_;
+  std::filesystem::path profile_path_;
+  bool profile_error_ = false;
+  std::size_t notice_index_ = 0;
+  float notice_time_ = 0;
   NormalPage page_ = NormalPage::Entry;
   std::optional<GameSession> game_;
   int entry_selection_ = 0;

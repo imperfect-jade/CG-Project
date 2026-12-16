@@ -1,14 +1,15 @@
 #pragma once
 
 #include "hex_grid.hpp"
-#include "tile_templates.hpp"
+#include "landmarks.hpp"
+#include <deque>
 #include <array>
 #include <cstdint>
 #include <optional>
 #include <string_view>
 #include <vector>
 
-constexpr int normal_rules_version = 5;
+constexpr int normal_rules_version = 6;
 
 enum class QuestKind { Minimum, Exact };
 enum class QuestStatus { Active, Completed, Failed };
@@ -28,7 +29,10 @@ struct Tile {
   std::optional<Quest> quest;
 
   char edge(int direction) const { return edges[(direction + rotation) % 6]; }
-  bool is_river() const { return tile_templates[template_index].river; }
+  bool is_river() const { return tile_definition(template_index).river; }
+  const char* landmark_id() const {
+    return template_index < base_template_count ? "" : landmarks[template_index-base_template_count].id;
+  }
 };
 
 struct PlacedTile {
@@ -51,7 +55,10 @@ struct TurnForecast;
 
 class GameSession {
  public:
-  void new_game(std::uint32_t seed);
+  void new_game(std::uint32_t seed, PlayerProfile profile = {});
+  const PlayerProfile& profile() const { return achievements_.profile; }
+  const PlayerProfile& opening_profile() const { return opening_; }
+  const std::vector<Landmark>& discoveries() const { return achievements_.discoveries; }
   std::uint32_t seed() const { return seed_; }
   int draw_count() const { return draw_count_; }
   int stock() const { return stock_; }
@@ -64,7 +71,10 @@ class GameSession {
   bool highlight_tasks() const { return highlight_tasks_; }
   const std::vector<PlacedTile>& board() const { return board_; }
   const std::optional<Tile>& current() const { return current_; }
-  const std::optional<Tile>& next() const { return next_; }
+  const Tile* next() const {
+    if (!rewards_.empty()) return &rewards_.front();
+    return next_ ? &*next_ : nullptr;
+  }
   HexCoord cursor() const { return cursor_; }
 
   void move_cursor(int direction);
@@ -83,6 +93,9 @@ class GameSession {
   Tile draw_tile();
   bool can_place_at(HexCoord coord) const;
 
+  PlayerProfile opening_;
+  Achievements achievements_;
+  std::deque<Tile> rewards_; // Ahead of the untouched normal preview.
   std::uint32_t seed_ = 0;
   std::uint64_t rng_state_ = 0;
   int draw_count_ = 0;

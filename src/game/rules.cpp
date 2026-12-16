@@ -28,6 +28,7 @@ RegionMap analyze_regions(const std::vector<PlacedTile>& b) {
     std::queue<int> q; q.push(start); m.tile_regions[start][slot(t)]=id;
     while(!q.empty()) {
       int i=q.front(); q.pop(); ++m.regions[id].size;
+      if (t=='W' && b[i].tile.is_river()) ++m.regions[id].rivers;
       for(int d=0;d<6;++d) {
         if(b[i].tile.edge(d)!=t) continue;
         auto it=pos.find(key(add(b[i].coord,hex_neighbors[d])));
