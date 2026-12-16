@@ -27,11 +27,7 @@ struct Point {
 Point radial(float angle) { return {std::cos(angle), std::sin(angle)}; }
 Point tangent(float angle) { return {-std::sin(angle), std::cos(angle)}; }
 
-Point rim(float corner) {
-  const float i = std::floor(corner);
-  const float t = corner - i;
-  return radial((i + .5f) * step) * (1 - t) + radial((i + 1.5f) * step) * t;
-}
+Point rim(int corner) { return radial((corner+.5f)*step); }
 
 // A cross-section from land to open water. At the waterline the sand and
 // water share a position, but each material has its own brightness.
@@ -123,7 +119,10 @@ void lake_rim(Surface& surface, Point out, Point along, Index hub, Index left,
       const float taper = std::sin(pi*t);
       const float depth = (.095f+.046f*wave)*taper;
       if (closed) {
-        next = surface.bank(p,p+out*(-(.052f+.043f*wave)*taper),p+out*(-depth-.058f*taper));
+        // Keep the curved strand inside the lake. Its outer fan meets the
+        // neighbouring land along a single corner-to-corner edge.
+        next = surface.bank(p+out*(-.018f*taper),p+out*(-(.052f+.043f*wave)*taper),
+                            p+out*(-depth-.058f*taper));
       } else if (i<5 || i>count-5) {
         // Broken spits of gravel frame the open water. They disappear
         // completely when a second lake fills this edge.
@@ -135,6 +134,7 @@ void lake_rim(Surface& surface, Point out, Point along, Index hub, Index left,
         next = {rim,rim,rim,surface.vertex(p+out*(-depth))};
       }
     }
+    if (closed) surface.triangle(beach,left,last.land,next.land);
     surface.join(last,next,false);
     surface.triangle(water,hub,next.deep,last.deep);
     last = next;
@@ -145,6 +145,7 @@ void lake_rim(Surface& surface, Point out, Point along, Index hub, Index left,
 // banks gradually recede, meeting the lake's full width at its corners.
 void lake_mouth(Surface& surface, Point out, Point along, Index hub, Index left, Index right) {
   constexpr int count = 8;
+  Index first_deep = 0;
   for (int side : {-1,1}) {
     const auto point = [&](float offset, float inset) {
       return out*(apothem-inset)+along*(side*offset);
@@ -152,26 +153,23 @@ void lake_mouth(Surface& surface, Point out, Point along, Index hub, Index left,
     const bool flip = side<0;
     Bank last = surface.bank(point(mouth_half_width+sand,0),point(mouth_half_width,0),
                              point(mouth_half_width-shallows,0));
-    const Index middle = surface.vertex(point(0,0));
-    surface.triangle(water,hub,last.deep,middle,flip);
-    Index outer = last.land;
+    if (side<0) first_deep = last.deep;
+    else surface.triangle(water,hub,last.deep,first_deep);
+    const Index outer = last.land;
     for (int i=1; i<=count; ++i) {
       const float t = float(i)/count;
-      Index rim = side<0 ? left : right;
-      Bank next = surface.tip(rim);
+      Bank next = surface.tip(side<0 ? left : right);
       if (i<count) {
         const float offset = mouth_half_width+(.5f-mouth_half_width)*t*t;
         const float depth = t*(1-t)*(.57f-.46f*t);
         const float bank = offset+sand*(1-t*t);
         next = surface.bank(point(bank,.69f*depth),point(offset,depth),
                             point(offset-shallows*(1-t)*(1-t),1.23f*depth));
-        rim = surface.vertex(point(bank,0));
       }
-      surface.strip(grass,outer,last.land,rim,next.land,flip);
+      surface.triangle(grass,outer,last.land,next.land,flip);
       surface.join(last,next,flip);
       surface.triangle(water,hub,next.deep,last.deep,flip);
       last = next;
-      outer = rim;
     }
   }
 }
@@ -236,10 +234,14 @@ void append_river_surface(TerrainMesh& mesh, const Tile& tile, const PlacementSc
   constexpr int segments = 12;
   Bank previous[2]{};
   Index previous_rim[2]{};
+  int previous_corner[2]{-1,-1};
   for (int i=0; i<=segments; ++i) {
     const float t = float(i)/segments;
     const Point across = tangent(angle-(3-bend.span)*step*t);
-    const Point centre = bend.span==3 ? start*(1-2*t) : pivot+across*(-turn_radius);
+    Point centre = bend.span==3 ? start*(1-2*t) : pivot+across*(-turn_radius);
+    const int edge = i==0 ? bend.start : bend.end();
+    const bool blocked = (i==0 || i==segments) && contacts.edges[edge]<0;
+    if (blocked) centre = centre + radial((edge+1)*step)*(-.026f);
     float width = river_half_width;
     if (contacts.lake_mouths[bend.start]) width += flare(t);
     if (contacts.lake_mouths[bend.end()]) width += flare(1-t);
@@ -255,16 +257,27 @@ void append_river_surface(TerrainMesh& mesh, const Tile& tile, const PlacementSc
       const float beach_width = sand+taper*(.009f+.016f*std::cos(4*pi*t+side));
       const auto point = [&](float distance) { return centre+across*(side*distance); };
       row[j] = surface.bank(point(offset+beach_width),point(offset),point(offset-shallows+.014f*sweep));
-      // The short side of a tight bend converges at a single hex corner.
-      if (i>0 && j==1 && bend.span==1)
+      // Fan the curved banks to the nearest hex corner. Interpolating
+      // along a straight neighbour's edge here would create T-junctions.
+      const int span = j==0 ? 5-bend.span : bend.span-1;
+      const int corner = int(t*span+.5f);
+      if (previous_corner[j]==corner)
         boundary[j] = previous_rim[j];
       else
-        boundary[j] = surface.vertex(rim(j==0 ? bend.start-(5-bend.span)*t
-                                              : bend.start+1+(bend.span-1)*t));
+        boundary[j] = surface.vertex(rim(j==0 ? bend.start-corner : bend.start+1+corner));
+      previous_corner[j] = corner;
       if (i==0) continue;
       const bool flip = j==0;
       surface.strip(grass,previous_rim[j],previous[j].land,boundary[j],row[j].land,flip);
       surface.join(previous[j],row[j],flip);
+    }
+    if (blocked) {
+      // A river ending against land has no matching water vertices across
+      // the edge. Close the opening with a short, flush strip of sand.
+      const Index cap[] = {row[0].land,row[0].sand_edge,row[0].deep,
+                           row[1].deep,row[1].sand_edge,row[1].land,boundary[1]};
+      for (int k=1; k<7; ++k)
+        surface.triangle(beach,boundary[0],cap[k-1],cap[k],i==segments);
     }
     if (i>0)
       surface.strip(water,previous[0].deep,previous[1].deep,row[0].deep,row[1].deep,true);

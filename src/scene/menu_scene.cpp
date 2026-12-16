@@ -217,10 +217,17 @@ TerrainMesh menu_ground() {
   struct Cell { int q, r; char surface; };
   constexpr Cell cells[] = {{0,0,'V'}, {-1,0,'G'}, {1,0,'V'}, {0,-1,'F'},
                             {1,-1,'G'}, {-1,1,'G'}, {0,1,'G'}};
+  // Use the same pitch and shared-edge visibility as the playing board.
+  std::vector<PlacedTile> village;
   for (auto cell : cells) {
-    std::array<char,6> edges;
-    edges.fill(cell.surface);
-    append_world_tile(ground,make_textured_tile(Tile{edges},.99f,.24f),cell.q,cell.r,0);
+    Tile tile;
+    tile.edges.fill(cell.surface);
+    village.push_back({{cell.q,cell.r},tile});
+  }
+  for (const auto& piece : village) {
+    const auto contacts = score_placement(village,piece.coord,piece.tile);
+    const auto mesh = make_textured_tile(piece.tile,1.f,.24f,contacts);
+    append_world_tile(ground,mesh,piece.coord.q,piece.coord.r,0);
   }
   for (auto& v : ground.vertices) {
     v.position[0] *= .525f;

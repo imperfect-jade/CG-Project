@@ -15,7 +15,8 @@ void check_surface(const TerrainMesh& mesh) {
       const auto& a = mesh.vertices.at(group[i]);
       const auto& b = mesh.vertices.at(group[i+1]);
       const auto& c = mesh.vertices.at(group[i+2]);
-      if (a.normal[1] < .99f || a.position[1] > .1401f) continue;
+      if (a.normal[1] < .99f) continue;
+      assert(a.position[1]==.14f && b.position[1]==.14f && c.position[1]==.14f);
       const float twice = (b.position[2]-a.position[2])*(c.position[0]-a.position[0])
                         - (b.position[0]-a.position[0])*(c.position[2]-a.position[2]);
       assert(twice > 0);
@@ -46,6 +47,64 @@ float water_width(const TerrainMesh& mesh, int edge) {
   if (width==0) return 0;
   assert(std::abs(high + low) < .0001f && std::abs(width - (high-low)) < .0001f);
   return width;
+}
+
+// Compare actual triangle segments in world space. Equal edge lengths alone
+// miss both T-junctions and independently rounded endpoints.
+using Point = std::array<float,2>;
+using Segment = std::array<Point,2>;
+std::vector<Segment> segments_on(const TerrainMesh& mesh, int edge, float x, float z) {
+  const float angle = (edge+1)*1.04719755f;
+  auto on_edge = [&](const TerrainVertex& v) {
+    return std::abs((v.position[0]-x)*std::cos(angle) +
+                    (v.position[2]-z)*std::sin(angle) - .8660254f) < .00001f;
+  };
+  std::vector<Segment> result;
+  for (const auto& group : mesh.indices) {
+    for (std::size_t i=0; i<group.size(); i+=3) {
+      for (int j=0; j<3; ++j) {
+        const auto& a = mesh.vertices[group[i+j]];
+        const auto& b = mesh.vertices[group[i+(j+1)%3]];
+        if (a.normal[1]<.99f || !on_edge(a) || !on_edge(b)) continue;
+        assert(a.uv[0]==a.position[0] && a.uv[1]==a.position[2]);
+        Segment pair{{{a.position[0],a.position[2]},{b.position[0],b.position[2]}}};
+        if (pair[0]>pair[1]) std::swap(pair[0],pair[1]);
+        result.push_back(pair);
+      }
+    }
+  }
+  std::sort(result.begin(),result.end());
+  return result;
+}
+
+void check_seams() {
+  constexpr int q = -3, r = 5;
+  for (int id=0; id<int(tile_templates.size()); ++id) {
+    for (int turn=0; turn<6; ++turn) {
+      const Tile tile{tile_templates[id].edges,id,turn};
+      for (int d=0; d<6; ++d) {
+        const int opposite = (d+3)%6;
+        const auto offset = hex_neighbors[d];
+        // Face each half-edge with grass, lake, then a straight river outlet.
+        for (int other : {0,2,18}) {
+          const Tile neighbour{tile_templates[other].edges,other,(5-opposite+6)%6};
+          const bool matches = tile.edge(d)==neighbour.edge(opposite);
+          const bool mouth = matches && tile.edge(d)=='W' && tile.is_river()!=neighbour.is_river();
+          PlacementScore a,b;
+          a.edges[d] = b.edges[opposite] = matches ? 1 : -1;
+          a.lake_mouths[d] = b.lake_mouths[opposite] = mouth;
+          TerrainMesh left,right;
+          const auto local = make_textured_tile(tile,1,.28f,a);
+          check_surface(local);
+          append_world_tile(left,local,q,r,0);
+          append_world_tile(right,make_textured_tile(neighbour,1,.28f,b),q+offset.q,r+offset.r,0);
+          const float x = 1.7320508f*(q+.5f*r), z = 1.5f*r;
+          const auto first = segments_on(left,d,x,z);
+          assert(!first.empty() && first==segments_on(right,d,x,z));
+        }
+      }
+    }
+  }
 }
 
 void check_rivers() {
@@ -96,6 +155,7 @@ int main() {
     for (float value : vertex.normal) assert(std::isfinite(value));
   }
   check_rivers();
+  check_seams();
   // A lake can have open shores, mixed edges and several simultaneous mouths.
   for (int i=0; i<int(tile_templates.size()); ++i) {
     if (tile_templates[i].river) continue;
@@ -130,10 +190,7 @@ int main() {
       assert(water_width(shore,edge)==0);
       continue;
     }
-    assert(shore.indices[4].size() == tile.indices[4].size());
-    bool boundary = false;
-    for (const auto& vertex : shore.vertices) boundary |= vertex.position[1] > .14f;
-    assert(boundary);
+    assert(shore.indices[4].size() == joined.indices[4].size());
   }
   TerrainMesh board;
   append_world_tile(board, tile, 1, 0, 0);

@@ -124,6 +124,21 @@ int main() {
   for (const auto& group : ground.indices)
     for (auto index : group) assert(index < ground.vertices.size());
 
+  // Seven full-size hexagons share twelve internal edges. Only the
+  // eighteen perimeter edges have side walls, even across different materials.
+  assert(ground.indices[4].size()==7*18+18*6);
+  double area = 0;
+  for (int g=0; g<4; ++g) {
+    const auto& indices = ground.indices[g];
+    for (std::size_t i=0; i<indices.size(); i+=3) {
+      const auto& a = ground.vertices[indices[i]].position;
+      const auto& b = ground.vertices[indices[i+1]].position;
+      const auto& c = ground.vertices[indices[i+2]].position;
+      area += .5*((b[2]-a[2])*(c[0]-a[0])-(b[0]-a[0])*(c[2]-a[2]));
+    }
+  }
+  assert(std::abs(area-7*1.5*std::sqrt(3.)*.525*.525)<.00001);
+
   BoardEntrance entrance;
   assert(!entrance.active() && entrance.hud()==1);
   entrance.time=0;

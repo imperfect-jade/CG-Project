@@ -54,20 +54,8 @@ TerrainMesh make_textured_tile(const Tile& tile, float radius, float height,
       triangle(terrain_group(tile.edge(i)), center, second, first);
     }
     triangle(4, bottom, bottom_ring[i], bottom_ring[next]);
-    if (contacts.edges[i] != 0) {
-      // Lake shores are already cut into the surface. Other boundaries keep a thin lip.
-      if (contacts.edges[i] < 0 && !(lake && tile.edge(i)=='W')) {
-        constexpr float inner = .976f;
-        constexpr float lift = .002f;
-        const auto a = add(x[i],half+lift,z[i],0,1,0,.68f,.57f,.40f);
-        const auto b = add(x[next],half+lift,z[next],0,1,0,.68f,.57f,.40f);
-        const auto c = add(x[i]*inner,half+lift,z[i]*inner,0,1,0,.83f,.73f,.53f);
-        const auto d = add(x[next]*inner,half+lift,z[next]*inner,0,1,0,.83f,.73f,.53f);
-        triangle(4,a,c,b);
-        triangle(4,b,c,d);
-      }
-      continue;
-    }
+    // Neighbours meet at the top surface. Only exposed edges need a wall.
+    if (contacts.edges[i] != 0) continue;
     const float mid = (i + 1.0f) * pi / 3.0f;
     const float nx = std::cos(mid), nz = std::sin(mid);
     const auto a = add(x[i], half, z[i], nx, 0, nz, 0.84f, 0.75f, 0.59f);
@@ -84,12 +72,23 @@ void append_world_tile(TerrainMesh& board, const TerrainMesh& tile, int q, int r
   const auto base = static_cast<unsigned short>(board.vertices.size());
   const float angle = -rotation * pi / 3.0f;
   const float c = std::cos(angle), s = std::sin(angle);
-  const float offset_x = 1.7320508f * (q + 0.5f * r);
-  const float offset_z = 1.5f * r;
+  constexpr double apothem = .8660254037844386;
+  const double column = 2.0*q+r;
+  const double row = 1.5*r;
   for (TerrainVertex vertex : tile.vertices) {
     const float x = vertex.position[0], z = vertex.position[2];
-    vertex.position[0] = c * x + s * z + offset_x;
-    vertex.position[2] = -s * x + c * z + offset_z;
+    double u = (c*x+s*z)/apothem;
+    double v = -s*x+c*z;
+    // Compute shared corners and waterline positions in lattice coordinates
+    // before translating. Opposite sides then round to the same world float.
+    const double extent = std::max(std::abs(u),std::abs(v)+.5*std::abs(u));
+    constexpr double precision = 100000.0;
+    if (std::abs(extent-1)<1/precision) {
+      u = std::round(u*precision)/precision;
+      v = std::round(v*precision)/precision;
+    }
+    vertex.position[0] = static_cast<float>((column+u)*apothem);
+    vertex.position[2] = static_cast<float>(row+v);
     vertex.uv[0] = vertex.position[0];
     vertex.uv[1] = vertex.position[2];
     const float nx = vertex.normal[0], nz = vertex.normal[2];
