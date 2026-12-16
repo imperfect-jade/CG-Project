@@ -85,7 +85,7 @@ void append_surface_quad(TerrainMesh& mesh, const std::array<std::array<float, 3
       static_cast<unsigned short>(base + 3), static_cast<unsigned short>(base + 2)});
 }
 
-// The empty map uses only three reusable meshes, translated with the cursor.
+// Grid rings are translated with the cursor. Ring zero marks the selected cell.
 TerrainMesh grid_ring(int ring) {
   TerrainMesh mesh;
   for (int q=-ring; q<=ring; ++q) for (int r=-ring; r<=ring; ++r) {
@@ -99,10 +99,6 @@ TerrainMesh grid_ring(int ring) {
       const float inside=ring ? .926f : .88f;
       append_surface_quad(mesh,{{point(i,inside),point(i+1,inside),point(i,.97f),point(i+1,.97f)}},
                           ring ? std::array<float,3>{1,.98f,.86f} : std::array<float,3>{1,.79f,.29f});
-      if (!ring) {
-        append_surface_quad(mesh,{{point(i,0),point(i+1,0),point(i,inside),point(i+1,inside)}},
-                            {.13f,.35f,.31f});
-      }
     }
   }
   return mesh;
@@ -897,7 +893,7 @@ void Renderer::draw_collection(int selected, const NormalFlow& flow, int width, 
   auto model=[&](int i,float x,float y,float size) {
     const Tile tile{landmarks[i].tile.edges,base_template_count+i};
     // All locked models share a plain plinth, hiding even the shoreline pattern.
-    auto& mesh=unlocked[i]?collection_tiles_[i]:plinth_;
+    auto& mesh=unlocked[i]?catalog_tiles_[base_template_count+i]:plinth_;
     if (!mesh.vertex) {
       const Tile grass{tile_templates[0].edges,0};
       upload(mesh,make_textured_tile(unlocked[i]?tile:grass,1.f,.28f));
@@ -1022,6 +1018,7 @@ void Renderer::draw(const AppState& state, const NormalFlow& flow, const Camera&
     draw_editor(state,camera,width,height);
     return;
   }
+  cached_brush_=-1;
   if (state.screen!=Screen::Normal || flow.choosing_game()) {
     if (pause_signs_.opening()>0) pause_signs_={};
     draw_menu(state,flow,width,height,seconds,entrance,music);
@@ -1042,60 +1039,215 @@ void Renderer::draw(const AppState& state, const NormalFlow& flow, const Camera&
   if (window) gl_.disable(GL_SCISSOR_TEST);
 }
 
+namespace {
+std::u32string_view tile_name(int id) {
+  constexpr std::u32string_view names[]={
+    U"草甸",U"密林",U"湖泊",U"村庄",U"林间草地",U"湖岸草地",U"乡间村落",
+    U"湖畔森林",U"林中村落",U"湖畔村落",U"林野村庄",U"水岸村庄",
+    U"浅湾",U"湖心岬角",U"林缘草甸",U"孤舍",U"林中村口",U"滨水村庄",
+    U"直河",U"缓弯",U"急弯"
+  };
+  static_assert(std::size(names)==base_template_count);
+  return id<base_template_count ? names[id] : landmarks[id-base_template_count].name;
+}
+
+constexpr Matrix ui_identity={1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1};
+constexpr Color honey{1,.81f,.41f};
+}
+
+void Renderer::thumbnail(int id,float x,float y,float size,int width,int height) {
+  const Tile tile{tile_definition(id).edges,id};
+  auto& mesh=catalog_tiles_[id];
+  if (!mesh.vertex) upload(mesh,make_textured_tile(tile,1.f,.28f));
+  const int side=int(height*size);
+  gl_.viewport(int((1+x)*width-side)/2,int((1+y)*height-side)/2,side,side);
+  const Camera camera{{0,.14f,0},0,3.3f};
+  const Matrix projection={2.65f,0,0,0, 0,2.65f,0,0, 0,0,-1.002f,-1, 0,0,-.2002f,0};
+  const auto view=camera.view_matrix(.82f);
+  const auto mvp=multiply(projection,view);
+  gl_.uniform_matrix(terrain_mvp_,1,GL_FALSE,mvp.data());
+  gl_.uniform3(eye_,0,.14f+view[6]*camera.distance,view[10]*camera.distance);
+  gl_.uniform1(terrain_unlit_,0);
+  gl_.uniform1(terrain_rotation_,0);
+  draw_mesh(mesh,true);
+  draw_decorations(tile);
+}
+
+void Renderer::draw_library(const Creative& e,int width,int height) {
+  const float aspect=float(width)/height;
+  const int n=int(e.choices.size());
+  const int start=e.focus/Creative::page_size*Creative::page_size;
+  const int end=std::min(start+Creative::page_size,n);
+  const bool assigning=e.panel==BuildPanel::Assign;
+  TerrainMesh page;
+  auto text=[&](std::u32string_view name,float x,float y,float scale,Color color) {
+    sign_text(page,title_glyphs_,name,x,y,scale,aspect,color);
+  };
+  rounded_panel(page,-.95f,-.93f,1.90f,1.86f,.065f,aspect,parchment);
+  rounded_panel(page,-.91f,.63f,1.82f,.24f,.04f,aspect,pine);
+  text(U"地块库",-.75f,.75f,.0049f,honey);
+  constexpr std::u32string_view categories[]={U"全部",U"草地",U"林地",U"水系",U"聚落",U"地标"};
+  for (int i=0;i<6;++i) {
+    const float x=-.46f+.245f*i;
+    if (i==e.category) rounded_panel(page,x-.105f,.675f,.21f,.15f,.035f,aspect,honey);
+    text(categories[i],x,.75f,.0041f,i==e.category?pine:parchment);
+  }
+  auto x=[](int i){return -.69f+.46f*(i%Creative::columns);};
+  auto y=[](int i){return .34f-.49f*((i%Creative::page_size)/Creative::columns);};
+  for (int i=start;i<end;++i) {
+    const bool active=i==e.focus;
+    rounded_panel(page,x(i)-.213f,y(i)-.224f,.426f,.452f,.04f,aspect,
+                  active?pine:Color{.89f,.86f,.74f});
+    text(tile_name(e.choices[i]),x(i),y(i)-.146f,.00355f,active?honey:ink);
+  }
+  if (!n) text(U"尚未解锁地标",0,.08f,.005f,pine);
+  if (assigning) {
+    text(U"指定快捷槽",-.65f,-.53f,.0039f,pine);
+    for (int i=0;i<7;++i) {
+      float u=-.29f+.17f*i;
+      rounded_panel(page,u-.07f,-.61f,.14f,.16f,.03f,aspect,i==e.assign_slot?honey:pine);
+      append_text(page,std::to_string(i+1),u-.019f,-.56f,.008f,i==e.assign_slot?ink:parchment);
+    }
+  } else if (n) {
+    const auto& edges=tile_definition(e.choices[e.focus]).edges;
+    text(U"六边地形",-.7f,-.53f,.0039f,ink);
+    for (int d=0;d<6;++d) {
+      const auto c=edges[d];
+      const auto label=c=='G'?U"草":c=='F'?U"林":c=='W'?U"水":U"村";
+      const Color colors[]={{.74f,.84f,.42f},{.35f,.66f,.45f},{.44f,.78f,.87f},{.95f,.63f,.39f}};
+      const float u=-.4f+.15f*d;
+      rounded_panel(page,u-.063f,-.60f,.126f,.14f,.025f,aspect,colors[terrain_group(c)]);
+      text(label,u,-.53f,.0038f,pine);
+    }
+    append_text(page,std::to_string(e.focus+1)+"/"+std::to_string(n),.59f,-.56f,.008f,pine);
+  }
+  rounded_panel(page,-.91f,-.86f,1.82f,.17f,.04f,aspect,pine);
+#ifdef _WIN32
+  text(assigning?U"左右选槽   ENTER 绑定   ESC 取消":U"方向键选择   Q/E 分类   ENTER 使用   X 设快捷   ESC 返回",
+       0,-.77f,.00325f,parchment);
+#else
+  text(assigning?U"左右选槽   A 绑定   B 取消":U"方向键选择   L/R 分类   A 使用   X 设快捷   B 返回",
+       0,-.77f,.0033f,parchment);
+#endif
+  upload(hud_gpu_,page);
+  draw_mesh(hud_gpu_,false);
+  gl_.clear(GL_DEPTH_BUFFER_BIT);
+  gl_.enable(GL_DEPTH_TEST);
+  for (int i=start;i<end;++i) thumbnail(e.choices[i],x(i),y(i)+.070f,.175f,width,height);
+  gl_.viewport(0,0,width,height);
+}
+
 void Renderer::draw_editor(const AppState& state, const Camera& camera, int width, int height) {
-  backdrop(width,height,.79f);
+  const auto& e=state.editor;
+  backdrop(width,height,.82f);
   gl_.disable(GL_DEPTH_TEST);
   gl_.use_program(terrain_program_);
   gl_.uniform1(terrain_unlit_,1);
   gl_.uniform1(terrain_rotation_,0);
   gl_.uniform3(terrain_tint_,1,1,1);
-  const float aspect=static_cast<float>(width)/height;
+  gl_.uniform3(terrain_offset_,0,0,0);
+  if (e.panel==BuildPanel::Library || e.panel==BuildPanel::Assign) {
+    gl_.uniform_matrix(terrain_mvp_,1,GL_FALSE,ui_identity.data());
+    draw_library(e,width,height);
+    return;
+  }
+  const float aspect=float(width)/height;
   const float f=1.7320508f;
   const Matrix projection={f/aspect,0,0,0, 0,f,0,0, 0,0,-1.002002f,-1, 0,0,-.2002002f,0};
-  const auto mvp=multiply(projection,camera.view_matrix(.80f));
-  const auto cell=state.creative_cursor;
+  const auto view=camera.view_matrix(.80f);
+  const auto mvp=multiply(projection,view);
+  const auto cell=e.cursor;
+  const float x=f*(cell.q+.5f*cell.r), z=1.5f*cell.r;
   gl_.uniform_matrix(terrain_mvp_,1,GL_FALSE,mvp.data());
-  gl_.uniform3(terrain_offset_,f*(cell.q+.5f*cell.r),0,1.5f*cell.r);
-  gl_.enable(GL_BLEND);
-  gl_.blend_func(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA);
-  constexpr float opacity[]={.94f,.74f,.39f};
-  for (int i=state.show_grid?2:0;i>=0;--i) {
-    gl_.uniform1(terrain_opacity_,opacity[i]);
-    draw_mesh(grid_rings_[i],false);
+  gl_.uniform3(terrain_offset_,x,0,z);
+  if (e.show_grid) {
+    gl_.enable(GL_BLEND);
+    gl_.blend_func(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA);
+    for (int i=2;i>0;--i) {
+      gl_.uniform1(terrain_opacity_,i==2?.39f:.74f);
+      draw_mesh(grid_rings_[i],false);
+    }
+    gl_.disable(GL_BLEND);
+    gl_.uniform1(terrain_opacity_,1);
   }
-  gl_.disable(GL_BLEND);
-  gl_.uniform1(terrain_opacity_,1);
+  const Tile* occupied=e.placed_at_cursor();
+  const Tile& current=occupied?*occupied:e.brush;
+  // Include the preview in adjacency for both sides of every shared edge.
+  if (cached_brush_!=e.brush.template_index || cached_rotation_!=e.brush.rotation ||
+      cached_revision_!=e.revision || !(cached_cursor_==cell)) {
+    auto pieces=e.board;
+    if (!occupied) pieces.push_back({cell,e.brush});
+    upload_board(pieces);
+    cached_revision_=e.revision;
+    cached_cursor_=cell;
+    cached_brush_=e.brush.template_index;
+    cached_rotation_=e.brush.rotation;
+    cached_draw_count_=-1; // Normal shares the board buffers.
+  }
+  gl_.enable(GL_DEPTH_TEST);
+  gl_.uniform3(eye_,camera.target[0]+view[2]*camera.distance,view[6]*camera.distance,
+               camera.target[2]+view[10]*camera.distance);
   gl_.uniform3(terrain_offset_,0,0,0);
-  const Matrix identity={1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1};
-  gl_.uniform_matrix(terrain_mvp_,1,GL_FALSE,identity.data());
+  gl_.uniform1(terrain_unlit_,0);
+  draw_board(e.board);
+  gl_.uniform3(terrain_offset_,x,0,z);
+  if (!occupied) draw_decorations(e.brush);
+  gl_.uniform1(terrain_rotation_,0);
+  gl_.uniform1(terrain_unlit_,1);
+  gl_.uniform3(terrain_offset_,x,.165f,z);
+  if (occupied) gl_.uniform3(terrain_tint_,1,.38f,.35f);
+  draw_mesh(grid_rings_[0],false);
+  gl_.uniform3(terrain_tint_,1,1,1);
+  gl_.disable(GL_DEPTH_TEST);
+  gl_.uniform3(terrain_offset_,0,0,0);
+  gl_.uniform_matrix(terrain_mvp_,1,GL_FALSE,ui_identity.data());
   TerrainMesh hud;
-  rounded_panel(hud,-.94f,.78f,.49f,.14f,.04f,aspect,pine);
-  sign_text(hud,title_glyphs_,U"创造模式",-.695f,.85f,.0046f,aspect,parchment);
+  rounded_panel(hud,-.94f,.78f,.68f,.14f,.04f,aspect,pine);
+  sign_text(hud,title_glyphs_,tile_name(current.template_index),-.70f,.85f,.0042f,aspect,parchment);
+  append_text(hud,std::to_string(current.rotation*60),-.46f,.826f,.007f,honey);
+  sign_text(hud,title_glyphs_,U"度",-.30f,.85f,.0034f,aspect,honey);
   const auto coords="Q "+std::to_string(cell.q)+"   R "+std::to_string(cell.r);
   const float w=.09f+.0384f*coords.size();
   rounded_panel(hud,.94f-w,.79f,w,.12f,.04f,aspect,pine);
   append_text(hud,coords,.985f-w,.828f,.0064f,parchment);
-  rounded_panel(hud,-.93f,-.93f,1.86f,.13f,.04f,aspect,pine);
-  auto hint=[&](float x,const std::string& key,std::u32string_view label) {
-    append_text(hud,key,x,-.887f,.006f,{1,.82f,.42f});
-    sign_text(hud,title_glyphs_,label,x+.036f*key.size()+.09f,-.86f,.0038f,aspect,parchment);
-  };
+  rounded_panel(hud,-.23f,.79f,.54f,.12f,.04f,aspect,pine);
+  sign_text(hud,title_glyphs_,occupied?U"已占用":U"预览",-.07f,.85f,.0038f,aspect,occupied?Color{1,.61f,.48f}:honey);
+  append_text(hud,std::to_string(e.board.size()),.06f,.826f,.0068f,parchment);
+  sign_text(hud,title_glyphs_,U"块",.26f,.85f,.0034f,aspect,parchment);
+  if (e.save_error) sign_text(hud,title_glyphs_,U"快捷栏保存失败",0,.68f,.004f,aspect,pine);
+  if (e.panel==BuildPanel::Leave) {
+    rounded_panel(hud,-.69f,-.27f,1.38f,.54f,.06f,aspect,pine);
+    sign_text(hud,title_glyphs_,U"退出将丢失本次建造",0,.11f,.005f,aspect,honey);
 #ifdef _WIN32
-  hint(-.87f,"IJKL",U"移格");
-  hint(-.49f,"WASD",U"平移");
-  hint(-.11f,"Y",U"网格");
-  hint(.16f,"ENTER",U"居中");
-  hint(.58f,"ESC",U"返回");
+    sign_text(hud,title_glyphs_,U"ENTER 放弃退出    ESC 继续建造",0,-.11f,.0039f,aspect,parchment);
 #else
-  sign_text(hud,title_glyphs_,U"右摇杆移格",-.70f,-.86f,.0038f,aspect,parchment);
-  sign_text(hud,title_glyphs_,U"左摇杆平移",-.29f,-.86f,.0038f,aspect,parchment);
-  hint(-.04f,"Y",U"网格");
-  hint(.28f,"A",U"居中");
-  hint(.60f,"B",U"返回");
+    sign_text(hud,title_glyphs_,U"A 放弃退出    B 继续建造",0,-.11f,.0039f,aspect,parchment);
+#endif
+    upload(hud_gpu_,hud);
+    draw_mesh(hud_gpu_,false);
+    gl_.enable(GL_DEPTH_TEST);
+    return;
+  }
+  for (int i=0;i<7;++i) {
+    const float u=(i-3)*.192f;
+    const bool selected=e.slots[i]==e.brush.template_index && i==e.slot;
+    rounded_panel(hud,u-.089f,-.77f,.178f,.222f,.024f,aspect,selected?honey:parchment);
+    append_text(hud,std::to_string(i+1),u-.078f,-.753f,.0046f,ink);
+  }
+  rounded_panel(hud,-.95f,-.94f,1.9f,.13f,.04f,aspect,pine);
+#ifdef _WIN32
+  sign_text(hud,title_glyphs_,U"X 地块库   Q/E 旋转   1-7 切换   ENTER 放置   Y 网格   ESC 返回",
+            0,-.872f,.00305f,aspect,parchment);
+#else
+  sign_text(hud,title_glyphs_,U"X 地块库   L/R 旋转   L2/R2 切换   A 放置   Y 网格   B 返回",
+            0,-.872f,.0031f,aspect,parchment);
 #endif
   upload(hud_gpu_,hud);
   draw_mesh(hud_gpu_,false);
+  gl_.clear(GL_DEPTH_BUFFER_BIT);
   gl_.enable(GL_DEPTH_TEST);
+  for (int i=0;i<7;++i) thumbnail(e.slots[i],(i-3)*.192f,-.646f,.11f,width,height);
+  gl_.viewport(0,0,width,height);
 }
 
 void Renderer::release_decorations(PropBuffers& buffers) {
@@ -1115,7 +1267,7 @@ void Renderer::shutdown() {
   for (auto& gpu : board_batches_) release(gpu);
   board_batches_.clear();
   board_batch_count_ = 0;
-  for (auto& tile : collection_tiles_) release(tile);
+  for (auto& tile : catalog_tiles_) release(tile);
   for (auto& ring : grid_rings_) release(ring);
   for (GpuMesh* gpu : {&current_gpu_, &next_gpu_, &marker_gpu_,
                        &hud_gpu_, &award_gpu_, &backdrop_quad_, &menu_ground_, &menu_sky_, &plinth_}) release(*gpu);
@@ -1200,6 +1352,43 @@ void Renderer::draw_mesh(const GpuMesh& mesh, bool textured) {
   }
 }
 
+void Renderer::upload_board(const std::vector<PlacedTile>& placed) {
+  // Detailed shorelines can exhaust GLES2's 16-bit indices on long boards.
+  constexpr std::size_t capacity = 1u + std::numeric_limits<unsigned short>::max();
+  TerrainMesh board;
+  board_batch_count_ = 0;
+  shores_.clear();
+  auto flush = [&] {
+    if (board_batch_count_ == board_batches_.size()) board_batches_.emplace_back();
+    upload(board_batches_[board_batch_count_++], board);
+    board = {};
+  };
+  for (const auto& piece : placed) {
+    const auto contacts = score_placement(placed, piece.coord, piece.tile);
+    for (int d=0; d<6; ++d)
+      if (const auto* key = shoreline_layout(piece.tile,contacts,d))
+        shores_.push_back({piece.coord,key,5-d});
+    const auto mesh = make_textured_tile(piece.tile, 1.f, .28f, contacts);
+    if (board.vertices.size()+mesh.vertices.size() > capacity) flush();
+    append_world_tile(board, mesh, piece.coord.q, piece.coord.r, 0);
+  }
+  if (!board.vertices.empty()) flush();
+}
+
+void Renderer::draw_board(const std::vector<PlacedTile>& pieces) {
+  for (std::size_t i=0; i<board_batch_count_; ++i) draw_mesh(board_batches_[i], true);
+  for (const auto& placed : pieces) {
+    gl_.uniform3(terrain_offset_,1.7320508f*(placed.coord.q+.5f*placed.coord.r),0,1.5f*placed.coord.r);
+    draw_decorations(placed.tile);
+  }
+  for (const auto& shore : shores_) {
+    gl_.uniform3(terrain_offset_,1.7320508f*(shore.coord.q+.5f*shore.coord.r),0,1.5f*shore.coord.r);
+    draw_props(shore.key,shore.rotation);
+  }
+  gl_.uniform3(terrain_offset_,0,0,0);
+  gl_.uniform1(terrain_rotation_,0);
+}
+
 void Renderer::prepare_tiles(const GameSession& game, bool joined) {
   const bool changed = cached_seed_ != game.seed() || cached_draw_count_ != game.draw_count() ||
                        cached_board_size_ != game.board().size() ||
@@ -1214,26 +1403,7 @@ void Renderer::prepare_tiles(const GameSession& game, bool joined) {
     // the board from the placed tiles alone.
     auto placed = game.board();
     if (joined) placed.push_back({game.cursor(), *game.current()});
-    // Detailed shorelines can exhaust GLES2's 16-bit indices on long boards.
-    constexpr std::size_t capacity = 1u + std::numeric_limits<unsigned short>::max();
-    TerrainMesh board;
-    board_batch_count_ = 0;
-    shores_.clear();
-    auto flush = [&] {
-      if (board_batch_count_ == board_batches_.size()) board_batches_.emplace_back();
-      upload(board_batches_[board_batch_count_++], board);
-      board = {};
-    };
-    for (const auto& piece : placed) {
-      const auto contacts = score_placement(placed, piece.coord, piece.tile);
-      for (int d=0; d<6; ++d)
-        if (const auto* key = shoreline_layout(piece.tile,contacts,d))
-          shores_.push_back({piece.coord,key,5-d});
-      const auto mesh = make_textured_tile(piece.tile, 1.f, .28f, contacts);
-      if (board.vertices.size()+mesh.vertices.size() > capacity) flush();
-      append_world_tile(board, mesh, piece.coord.q, piece.coord.r, 0);
-    }
-    if (!board.vertices.empty()) flush();
+    upload_board(placed);
   }
   if (new_shape && !joined && game.current())
     upload(current_gpu_, make_textured_tile(*game.current(), 1.f, .28f));
@@ -1297,17 +1467,7 @@ void Renderer::draw_normal(const NormalFlow& flow, const Camera& source, int wid
   const int margin = std::max(6, height / 40);
   if (game) {
     prepare_tiles(*game, joined);
-    for (std::size_t i=0; i<board_batch_count_; ++i) draw_mesh(board_batches_[i], true);
-    for (const auto& placed : game->board()) {
-      gl_.uniform3(terrain_offset_,1.7320508f*(placed.coord.q+.5f*placed.coord.r),0,1.5f*placed.coord.r);
-      draw_decorations(placed.tile);
-    }
-    for (const auto& shore : shores_) {
-      gl_.uniform3(terrain_offset_,1.7320508f*(shore.coord.q+.5f*shore.coord.r),0,1.5f*shore.coord.r);
-      draw_props(shore.key,shore.rotation);
-    }
-    gl_.uniform3(terrain_offset_,0,0,0);
-    gl_.uniform1(terrain_rotation_,0);
+    draw_board(game->board());
     if (entrance.rise() < .68f) return;
     TerrainMesh markers;
     if (settled && game->highlight_tasks()) {

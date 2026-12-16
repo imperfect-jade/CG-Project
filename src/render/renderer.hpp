@@ -98,6 +98,13 @@ class Renderer {
   void draw_props(const std::string& key, int rotation);
   void upload(GpuMesh& gpu, const TerrainMesh& mesh);
   void draw_mesh(const GpuMesh& mesh, bool textured);
+  void upload_board(const std::vector<PlacedTile>& placed);
+  void draw_board(const std::vector<PlacedTile>& placed);
+  void draw_library(const Creative& editor,int width,int height);
+  void thumbnail(int id,float x,float y,float size,int width,int height);
+  unsigned cached_revision_ = 0;
+  int cached_brush_ = -1;
+  int cached_rotation_ = -1;
   void prepare_tiles(const GameSession& game, bool joined);
   void draw_normal(const NormalFlow& flow, const Camera& camera, int width, int height,
                    float award_time, const BoardEntrance& entrance);
@@ -112,7 +119,7 @@ class Renderer {
   void draw_menu(const AppState& state, const NormalFlow& flow, int width, int height,
                  float seconds, const BoardEntrance& entrance, const Music& music);
   void draw_collection(int selected, const NormalFlow& flow, int width, int height);
-  std::array<GpuMesh, landmarks.size()> collection_tiles_{};
+  std::array<GpuMesh, Creative::type_count> catalog_tiles_{};
   GLint silhouette_ = -1;
   void draw_sky(float opacity);
   void backdrop(int width, int height, float brightness);

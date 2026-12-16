@@ -8,7 +8,81 @@
 #include <cassert>
 #include <cmath>
 
+static void test_creative() {
+  AppState app;
+  app.apply(Action::Right);
+  app.apply(Action::Confirm);
+  app.apply(Action::Confirm);
+  Creative& e=app.editor;
+  assert(app.screen==Screen::Editor && e.board.empty());
+  e.open_library();
+  assert(e.choices.size()==base_template_count);
+  e.navigate(-1,0);
+  assert(e.choices[e.focus]==20);
+  e.navigate(0,-1);
+  assert(e.focus==0);
+  e.rotate(1);
+  assert(e.category==5 && e.choices.empty());
+  app.apply(Action::Confirm);
+  assert(e.panel==BuildPanel::Library && e.board.empty());
+  e.change_category(-2);
+  for (int id:e.choices) {
+    auto edges=tile_definition(id).edges;
+    assert(std::find(edges.begin(),edges.end(),'W')!=edges.end());
+  }
+  e.navigate(-1,0);
+  e.open_library();
+  e.navigate(1,0);
+  assert(e.panel==BuildPanel::Assign);
+  app.apply(Action::Confirm);
+  assert(e.slots[1]==20 && e.brush.template_index==20);
+  e.rotate(-1);
+  assert(e.brush.rotation==5);
+  app.apply(Action::Confirm);
+  assert(e.board.size()==1 && e.board.front().tile.rotation==5 && !e.board.front().tile.quest);
+  app.apply(Action::Confirm);
+  assert(e.board.size()==1);
+  for (int i=0;i<6;++i) app.move_creative_cursor(5);
+  assert(e.place() && e.board.back().coord.q==6 && e.board.back().tile.rotation==5);
+  e.rotate(1);
+  assert(e.brush.rotation==5 && e.board.back().tile.rotation==0);
+  assert(e.board.front().tile.rotation==5);
+  e.open_library();
+  e.open_library();
+  e.navigate(1,0);
+  e.back();
+  e.back();
+  assert(e.slot==1 && e.slots[1]==20);
+  app.apply(Action::Back);
+  assert(e.panel==BuildPanel::Leave);
+  app.apply(Action::Back);
+  assert(e.panel==BuildPanel::Map && e.board.size()==2);
+  app.apply(Action::Back);
+  app.apply(Action::Confirm);
+  assert(app.screen==Screen::Creative && e.board.empty());
+  PlayerProfile profile;
+  profile.unlocked.set(static_cast<int>(Landmark::Watermill));
+  app.apply(Action::Confirm,profile);
+  e.open_library();
+  assert(e.choices.size()==base_template_count+1);
+  e.change_category(-1);
+  assert(e.choices.size()==1);
+  e.confirm();
+  assert(e.brush.template_index==base_template_count+static_cast<int>(Landmark::Watermill));
+  assert(e.place());
+  app.move_creative_cursor(0);
+  assert(e.place() && e.board.back().tile.is_river());
+  const auto path=std::filesystem::path("test-creative.slots");
+  e.save_slots(path);
+  assert(!e.save_error);
+  Creative loaded;
+  loaded.load_slots(path,profile);
+  assert(loaded.slots==e.slots);
+  std::filesystem::remove(path);
+}
+
 int main() {
+  test_creative();
   HoldMotion hold;
   hold.press();
   assert(hold.advance(false, 0.016f) == 1.0f);
@@ -188,16 +262,16 @@ int main() {
   state.apply(Action::Confirm);
   assert(state.screen == Screen::Worlds);
   state.apply(Action::Confirm);
-  assert(state.screen == Screen::Editor && state.creative_cursor == HexCoord{});
+  assert(state.screen == Screen::Editor && state.editor.cursor == HexCoord{});
   for (int step=0; step<8; ++step) state.move_creative_cursor(5);
-  assert(state.creative_cursor.q == 8);
-  state.show_grid = false;
+  assert(state.editor.cursor.q == 8);
+  state.editor.show_grid = false;
   state.apply(Action::Back);
   assert(state.screen == Screen::Worlds);
   state.apply(Action::Back);
   state.apply(Action::Left);
   state.apply(Action::Confirm);
-  assert(state.screen == Screen::Editor && state.creative_cursor == HexCoord{} && state.show_grid);
+  assert(state.screen == Screen::Editor && state.editor.cursor == HexCoord{} && state.editor.show_grid);
   Camera empty_camera{};
   empty_camera.pan(1,0,1,{});
   assert(empty_camera.target[0]>3.f);

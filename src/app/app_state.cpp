@@ -9,14 +9,18 @@ void AppState::move_collection(int horizontal, int vertical) {
 
 void AppState::move_creative_cursor(int direction) {
   const auto step = hex_neighbors[direction];
-  creative_cursor.q += step.q;
-  creative_cursor.r += step.r;
+  editor.cursor.q += step.q;
+  editor.cursor.r += step.r;
 }
 
-void AppState::apply(Action action) {
+void AppState::apply(Action action, const PlayerProfile& profile) {
   if (screen == Screen::Quit) return;
   if (screen == Screen::Editor) {
-    if (action == Action::Back) screen = creative_selection ? Screen::Worlds : Screen::Creative;
+    if ((action==Action::Back && editor.back()) ||
+        (action==Action::Confirm && editor.panel==BuildPanel::Leave)) {
+      editor.board.clear();
+      screen=creative_selection ? Screen::Worlds : Screen::Creative;
+    } else if (action==Action::Confirm) editor.confirm();
     return;
   }
   if (screen == Screen::Creative || screen == Screen::Worlds) {
@@ -25,8 +29,7 @@ void AppState::apply(Action action) {
     } else if (action == Action::Confirm) {
       if (screen == Screen::Creative && creative_selection == 1) screen = Screen::Worlds;
       else {
-        creative_cursor = {};
-        show_grid = true;
+        editor.start(profile);
         screen = Screen::Editor;
       }
     } else if (screen == Screen::Creative) creative_selection ^= 1;

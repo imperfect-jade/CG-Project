@@ -23,6 +23,8 @@ known_hosts
 /device/Apps/Hexhaven/saves/
 player.profile
 player.profile.tmp
+creative.slots
+creative.slots.tmp
 /device/Apps/Hexhaven/screenshots/
 /device/Apps/Hexhaven/exports/
 *.o
