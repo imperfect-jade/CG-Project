@@ -5,6 +5,7 @@
 #include <array>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 enum class ObjectKind { Decoration, Primitive, Model };
@@ -34,6 +35,7 @@ struct ObjectTransform {
 
 constexpr float hex_world_spacing = 1.7320508f;
 constexpr float object_yaw_step = 1.04719755f; // 60 degrees, matching tile turns.
+inline constexpr std::array<std::string_view, 5> object_texture_slots{"", "G", "F", "W", "V"};
 
 std::array<float, 2> rotate_ground(float x, float z, float radians);
 std::array<float, 3> tile_center(HexCoord coord);

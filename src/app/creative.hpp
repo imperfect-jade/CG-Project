@@ -1,5 +1,6 @@
 #pragma once
 #include "game/session.hpp"
+#include "scene/lighting.hpp"
 #include "scene/scene_object.hpp"
 #include <filesystem>
 #include <deque>
@@ -20,6 +21,7 @@ struct Creative {
   bool show_grid = true;
   bool river_snap = false;
   bool fit_requested = false;
+  Lighting lighting;
   Tile brush{tile_templates[0].edges,0};
   std::vector<PlacedTile> board;
   std::vector<SceneObject> objects;
@@ -61,6 +63,13 @@ struct Creative {
   int add_primitive(PrimitiveKind kind);
   bool set_selected_color(int preset);
   bool cycle_selected_color(int step);
+  bool set_selected_texture(std::string texture);
+  bool cycle_selected_texture(int step);
+  bool adjust_selected_specular(float delta);
+  void set_light_direction(float x, float y, float z);
+  void set_light_color(std::array<float, 3> color);
+  void adjust_light_intensity(float delta);
+  void cycle_light_color(int step);
   bool move_selected_object(float dx, float dz);
   bool rotate_selected_object(int steps);
   bool scale_selected_object(float factor);

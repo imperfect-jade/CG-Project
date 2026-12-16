@@ -3,6 +3,8 @@
 #include "bitmap_font.hpp"
 #include "pack_glyphs.hpp"
 #include "scene/decoration.hpp"
+#include "scene/primitive.hpp"
+#include "io/obj_model.hpp"
 #include <cctype>
 #include <string_view>
 #include "game/rules.hpp"
@@ -296,6 +298,10 @@ bool Renderer::init(const std::string& asset_dir, std::string& error) {
   terrain_mvp_ = gl_.get_uniform(terrain_program_, "u_mvp");
   terrain_offset_ = gl_.get_uniform(terrain_program_, "u_offset");
   terrain_rotation_ = gl_.get_uniform(terrain_program_, "u_rotation");
+  terrain_scale_ = gl_.get_uniform(terrain_program_, "u_scale");
+  terrain_light_dir_ = gl_.get_uniform(terrain_program_, "u_light_dir");
+  terrain_light_color_ = gl_.get_uniform(terrain_program_, "u_light_color");
+  terrain_light_intensity_ = gl_.get_uniform(terrain_program_, "u_light_intensity");
   terrain_tint_ = gl_.get_uniform(terrain_program_, "u_tint");
   terrain_textured_ = gl_.get_uniform(terrain_program_, "u_textured");
   silhouette_ = gl_.get_uniform(terrain_program_, "u_silhouette");
@@ -306,6 +312,10 @@ bool Renderer::init(const std::string& asset_dir, std::string& error) {
   terrain_opacity_ = gl_.get_uniform(terrain_program_, "u_opacity");
   gl_.use_program(terrain_program_);
   gl_.uniform1(terrain_opacity_, 1);
+  gl_.uniform1(terrain_scale_, 1);
+  gl_.uniform3(terrain_light_dir_, .4f, .9f, .3f);
+  gl_.uniform3(terrain_light_color_, 1, 1, 1);
+  gl_.uniform1(terrain_light_intensity_, 1);
   gl_.uniform1i(gl_.get_uniform(terrain_program_, "u_texture"), 0);
   const auto assets = std::filesystem::u8path(asset_dir);
   std::ifstream font(assets/"fonts"/"title-glyphs.bin",std::ios::binary);
@@ -322,6 +332,8 @@ bool Renderer::init(const std::string& asset_dir, std::string& error) {
   upload(backdrop_quad_,quad);
   upload(menu_ground_,menu_ground());
   for (int i=0;i<3;++i) upload(grid_rings_[i],grid_ring(i));
+  for (int i=0;i<primitive_count;++i)
+    upload_model(primitives_[i], make_primitive_mesh(static_cast<PrimitiveKind>(i)));
   TerrainMesh sky;
   append_box(sky,-1,-1,2,2,{1.f,.91f,.74f});
   for (auto& v : sky.vertices) {
@@ -393,6 +405,13 @@ bool Renderer::activate_pack(int index, std::string& error) {
     for (const auto& entry : meshes.tiles) stage(props.tiles[entry.first],entry.second);
     stage(props.village,meshes.village);
     stage(props.duck,meshes.duck);
+    auto stage_model = [&](const std::string& slot, const ArtPack& source) {
+      if (props.models.count(slot)) return;
+      upload_model(props.models[slot],
+                   read_obj_model(source.models.at(slot), source.directory));
+    };
+    for (const auto& entry : pack.models) stage_model(entry.first, pack);
+    for (const auto& entry : packs_.front().models) stage_model(entry.first, packs_.front());
   } catch (const std::exception& ex) {
     release_decorations(props);
     gl_.delete_textures(staged.size(),staged.data());
@@ -1020,6 +1039,11 @@ void Renderer::draw(const AppState& state, const NormalFlow& flow, const Camera&
   }
   if (cached_brush_!=-1) editor_preview_={};
   cached_brush_=-1;
+  gl_.use_program(terrain_program_);
+  gl_.uniform1(terrain_scale_, 1);
+  gl_.uniform3(terrain_light_dir_, .4f, .9f, .3f);
+  gl_.uniform3(terrain_light_color_, 1, 1, 1);
+  gl_.uniform1(terrain_light_intensity_, 1);
   if (state.screen!=Screen::Normal || flow.choosing_game()) {
     if (pause_signs_.opening()>0) pause_signs_={};
     draw_menu(state,flow,width,height,seconds,entrance,music);
@@ -1147,8 +1171,13 @@ void Renderer::draw_editor(const AppState& state, const Camera& camera, int widt
   gl_.use_program(terrain_program_);
   gl_.uniform1(terrain_unlit_,1);
   gl_.uniform1(terrain_rotation_,0);
+  gl_.uniform1(terrain_scale_,1);
   gl_.uniform3(terrain_tint_,1,1,1);
   gl_.uniform3(terrain_offset_,0,0,0);
+  const auto light = e.lighting.normalized_direction();
+  gl_.uniform3(terrain_light_dir_,light[0],light[1],light[2]);
+  gl_.uniform3(terrain_light_color_,e.lighting.color[0],e.lighting.color[1],e.lighting.color[2]);
+  gl_.uniform1(terrain_light_intensity_,e.lighting.intensity);
   if (e.browsing() || e.panel==BuildPanel::Assign) {
     gl_.uniform_matrix(terrain_mvp_,1,GL_FALSE,ui_identity.data());
     draw_library(e,width,height);
@@ -1192,7 +1221,8 @@ void Renderer::draw_editor(const AppState& state, const Camera& camera, int widt
                camera.target[2]+view[10]*camera.distance);
   gl_.uniform3(terrain_offset_,0,0,0);
   gl_.uniform1(terrain_unlit_,0);
-  draw_board(editor_preview_);
+  draw_board(editor_preview_, false);
+  draw_objects(e);
   gl_.uniform1(terrain_rotation_,0);
   gl_.uniform1(terrain_unlit_,1);
   gl_.uniform3(terrain_offset_,x,.165f,z);
@@ -1292,13 +1322,33 @@ void Renderer::draw_editor(const AppState& state, const Camera& camera, int widt
 
 void Renderer::release_decorations(PropBuffers& buffers) {
   for (auto& entry : buffers.tiles) gl_.delete_buffers(1,&entry.second.vertex);
+  for (auto& entry : buffers.models) gl_.delete_buffers(1,&entry.second.vertex);
   gl_.delete_buffers(1,&buffers.village.vertex);
   gl_.delete_buffers(1,&buffers.duck.vertex);
   buffers = {};
 }
 
+void Renderer::upload_model(PropBuffer& gpu, const std::vector<ModelVertex>& model) {
+  std::vector<TerrainVertex> vertices;
+  vertices.reserve(model.size());
+  for (const auto& v : model)
+    vertices.push_back({{v.position[0], v.position[1], v.position[2]},
+                        {v.position[0], v.position[2]},
+                        {v.normal[0], v.normal[1], v.normal[2]},
+                        {v.color[0], v.color[1], v.color[2]}});
+  gl_.gen_buffers(1, &gpu.vertex);
+  gl_.bind_buffer(GL_ARRAY_BUFFER, gpu.vertex);
+  gl_.buffer_data(GL_ARRAY_BUFFER, vertices.size() * sizeof(TerrainVertex),
+                  vertices.data(), GL_STATIC_DRAW);
+  if (gl_.get_error() != GL_NO_ERROR) throw std::runtime_error("Model upload failed");
+  gpu.count = static_cast<GLsizei>(vertices.size());
+  for (const auto& vertex : vertices) gpu.top = std::max(gpu.top, vertex.position[1]);
+}
+
 void Renderer::shutdown() {
   release_decorations(decorations_);
+  for (auto& primitive : primitives_)
+    if (primitive.vertex) gl_.delete_buffers(1, &primitive.vertex);
   auto release = [&](GpuMesh& gpu) {
     if (gpu.index) gl_.delete_buffers(1, &gpu.index);
     if (gpu.vertex) gl_.delete_buffers(1, &gpu.vertex);
@@ -1415,9 +1465,48 @@ void Renderer::upload_board(const std::vector<PlacedTile>& placed) {
   if (!board.vertices.empty()) flush();
 }
 
-void Renderer::draw_board(const std::vector<PlacedTile>& pieces) {
+void Renderer::draw_objects(const Creative& e) {
+  if (e.objects.empty()) return;
+  for (const auto& object : e.objects) {
+    const PropBuffer* props = nullptr;
+    if (object.kind == ObjectKind::Primitive) {
+      const int index = static_cast<int>(object.primitive);
+      if (index >= 0 && index < primitive_count) props = &primitives_[index];
+    } else {
+      const auto found = decorations_.models.find(object.resource);
+      if (found != decorations_.models.end()) props = &found->second;
+    }
+    if (!props || !props->count) continue;
+    const auto world = object_transform(object, e.board);
+    gl_.uniform3(terrain_offset_, world.position[0], world.position[1], world.position[2]);
+    gl_.uniform1(terrain_rotation_, world.rotation);
+    gl_.uniform1(terrain_scale_, world.scale);
+    gl_.uniform3(terrain_tint_, object.color[0], object.color[1], object.color[2]);
+    int texture = -1;
+    if (object.texture == "G") texture = 0;
+    else if (object.texture == "F") texture = 1;
+    else if (object.texture == "W") texture = 2;
+    else if (object.texture == "V") texture = 3;
+    const bool use_texture = texture >= 0 && textures_[texture];
+    gl_.uniform1(terrain_textured_, use_texture ? 1.f : 0.f);
+    if (use_texture) gl_.bind_texture(GL_TEXTURE_2D, textures_[texture]);
+    gl_.uniform3(diffuse_, 1, 1, 1);
+    gl_.uniform1(specular_, object.specular);
+    bind_vertices(props->vertex);
+    gl_.draw_arrays(GL_TRIANGLES, 0, props->count);
+  }
+  gl_.uniform3(terrain_offset_, 0, 0, 0);
+  gl_.uniform1(terrain_rotation_, 0);
+  gl_.uniform1(terrain_scale_, 1);
+  gl_.uniform3(terrain_tint_, 1, 1, 1);
+  gl_.uniform1(terrain_textured_, 0);
+  gl_.uniform3(diffuse_, 1, 1, 1);
+  gl_.uniform1(specular_, 0);
+}
+
+void Renderer::draw_board(const std::vector<PlacedTile>& pieces, bool with_decorations) {
   for (std::size_t i=0; i<board_batch_count_; ++i) draw_mesh(board_batches_[i], true);
-  for (const auto& placed : pieces) {
+  if (with_decorations) for (const auto& placed : pieces) {
     gl_.uniform3(terrain_offset_,1.7320508f*(placed.coord.q+.5f*placed.coord.r),0,1.5f*placed.coord.r);
     draw_decorations(placed.tile);
   }

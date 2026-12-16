@@ -68,7 +68,7 @@ std::vector<SceneObject> default_scene_objects(const Tile& tile, HexCoord coord,
     object.kind = ObjectKind::Decoration;
     object.resource = instance.model;
     const auto local = rotate_ground(instance.x, instance.z, delta);
-    object.position = {local[0], instance.lift, local[1]};
+    object.position = {local[0], .14f + instance.lift, local[1]};
     // Layout yaw uses the opposite sign of the renderer's rotation uniform.
     object.rotation = delta - instance.yaw;
     object.scale = instance.scale;

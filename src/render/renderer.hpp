@@ -4,6 +4,7 @@
 #include "scene/menu_scene.hpp"
 #include "app/normal_flow.hpp"
 #include "scene/terrain_mesh.hpp"
+#include "scene/primitive.hpp"
 
 #include <SDL.h>
 #include "gles.hpp"
@@ -85,13 +86,17 @@ class Renderer {
   struct PropBuffer { GLuint vertex = 0; GLsizei count = 0; float top = 0; };
   struct PropBuffers {
     std::map<std::string,PropBuffer> tiles;
+    std::map<std::string,PropBuffer> models;
     PropBuffer village, duck;
   };
   PropBuffers decorations_;
+  std::array<PropBuffer, primitive_count> primitives_{};
   struct ShoreInstance { HexCoord coord; std::string key; int rotation; };
   std::vector<ShoreInstance> shores_;
   std::filesystem::path layout_;
   void release_decorations(PropBuffers& buffers);
+  void upload_model(PropBuffer& gpu, const std::vector<ModelVertex>& model);
+  void draw_objects(const Creative& editor);
   void bind_vertices(GLuint buffer);
   void draw_props(const PropBuffer& props);
   void draw_decorations(const Tile& tile);
@@ -99,7 +104,7 @@ class Renderer {
   void upload(GpuMesh& gpu, const TerrainMesh& mesh);
   void draw_mesh(const GpuMesh& mesh, bool textured);
   void upload_board(const std::vector<PlacedTile>& placed);
-  void draw_board(const std::vector<PlacedTile>& placed);
+  void draw_board(const std::vector<PlacedTile>& placed, bool with_decorations = true);
   std::vector<PlacedTile> editor_preview_;
   void draw_library(const Creative& editor,int width,int height);
   void thumbnail(int id,float x,float y,float size,int width,int height);
@@ -137,7 +142,8 @@ class Renderer {
   HexCoord cached_cursor_{};
   std::array<char, 6> cached_edges_{};
   bool cached_joined_ = false;
-  GLint terrain_mvp_ = -1, terrain_offset_ = -1, terrain_rotation_ = -1;
+  GLint terrain_mvp_ = -1, terrain_offset_ = -1, terrain_rotation_ = -1, terrain_scale_ = -1;
+  GLint terrain_light_dir_ = -1, terrain_light_color_ = -1, terrain_light_intensity_ = -1;
   GLint diffuse_ = -1, specular_ = -1, eye_ = -1;
   GLint terrain_tint_ = -1, terrain_textured_ = -1, terrain_unlit_ = -1, terrain_opacity_ = -1;
 };

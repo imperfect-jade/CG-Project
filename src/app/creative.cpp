@@ -494,6 +494,7 @@ bool Creative::cycle_object(int step) {
 }
 
 int Creative::add_scene_object(SceneObject object) {
+  if (object.position[1] == 0.f) object.position[1] = .14f;
   if (!object.tile) {
     if (tile_at(cursor)) object.tile=cursor;
     else {
@@ -547,6 +548,71 @@ bool Creative::cycle_selected_color(int step) {
         close(objects[index].color[2],preset[2])) { current=i; break; }
   }
   return set_selected_color((current+step+count)%count);
+}
+
+bool Creative::set_selected_texture(std::string texture) {
+  if (std::find(object_texture_slots.begin(),object_texture_slots.end(),texture)==
+      object_texture_slots.end()) return false;
+  const auto index=object_index(selected_object);
+  if (index>=objects.size()) return false;
+  if (objects[index].texture==texture) return true;
+  auto after=objects[index];
+  after.texture=std::move(texture);
+  after.edited=true;
+  Edit edit;
+  edit.objects.push_back({index,objects[index],after});
+  commit(std::move(edit));
+  return true;
+}
+
+bool Creative::cycle_selected_texture(int step) {
+  const auto index=object_index(selected_object);
+  if (index>=objects.size()) return false;
+  const int count=static_cast<int>(object_texture_slots.size());
+  int current=0;
+  for (int i=0;i<count;++i)
+    if (object_texture_slots[i]==objects[index].texture) { current=i; break; }
+  const int next=(current+step+count*2)%count;
+  return set_selected_texture(std::string(object_texture_slots[next]));
+}
+
+bool Creative::adjust_selected_specular(float delta) {
+  const auto index=object_index(selected_object);
+  if (index>=objects.size()) return false;
+  auto after=objects[index];
+  after.specular=std::clamp(after.specular+delta,0.f,1.f);
+  if (close(after.specular,objects[index].specular)) return true;
+  after.edited=true;
+  Edit edit;
+  edit.objects.push_back({index,objects[index],after});
+  commit(std::move(edit));
+  return true;
+}
+
+void Creative::set_light_direction(float x, float y, float z) {
+  lighting.direction={x,y,z};
+}
+
+void Creative::set_light_color(std::array<float, 3> color) {
+  lighting.color=color;
+}
+
+void Creative::adjust_light_intensity(float delta) {
+  lighting.intensity=std::clamp(lighting.intensity+delta,0.f,2.f);
+}
+
+void Creative::cycle_light_color(int step) {
+  const auto& current=lighting.color;
+  const int count=static_cast<int>(light_color_presets.size());
+  int index=0;
+  for (int i=0;i<count;++i) {
+    const auto& preset=light_color_presets[i];
+    if (close(current[0],preset[0]) && close(current[1],preset[1]) && close(current[2],preset[2])) {
+      index=i;
+      break;
+    }
+  }
+  lighting.color=light_color_presets[(index+step+count*2)%count];
 }
 
 bool Creative::move_selected_object(float dx, float dz) {
