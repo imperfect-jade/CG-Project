@@ -1,6 +1,7 @@
 {
   "format_version": 1,
   "instance_fields": ["model", "x", "z", "scale", "yaw_radians"],
+  "optional_instance_fields": ["height_offset"],
   "shorelines": {
     "lake_mouth": [
       ["shore.pebbles", 0.795, 0.365, 1.0, 1.28],
@@ -12,6 +13,39 @@
       ["shore.pebbles", 0.808, -0.205, 1.08, 1.48],
       ["shore.sedge", 0.806, -0.091, 1.05, 0.4],
       ["shore.reeds", 0.789, 0.31, 0.8, 1.5]
+    ]
+  },
+  "landmarks": {
+    "landmark.town_hall": [
+      ["landmark.town_hall", 0, -0.14, 1, 0],
+      ["tree.broadleaf_alt", -0.56, -0.22, 0.74, 0.2],
+      ["tree.broadleaf", 0.563, -0.18, 0.71, -0.8],
+      ["ground.wildflowers", -0.476, 0.24, 0.87, 0.4],
+      ["ground.flowers", 0.48, 0.242, 0.92, 1.7]
+    ],
+    "landmark.watermill.GGRGGR": [
+      ["landmark.watermill", 0.0, -0.44, 1, -1.57079633],
+      ["landmark.waterwheel", 0.0, -0.046, 1, -1.57079633, 0.148],
+      ["tree.broadleaf_alt", -0.478, -0.421, 0.76, 0.5],
+      ["shore.reeds", -0.446, 0.159, 0.72, 0.74],
+      ["shore.pebbles", 0.4, -0.15, 1, 0],
+      ["ground.wildflowers", 0.22, 0.48, 1.26, 0.5]
+    ],
+    "landmark.watermill.GGRGRG": [
+      ["landmark.watermill", 0.1039746, 0.1800893, 1, 1.04719755],
+      ["landmark.waterwheel", -0.0930254, -0.1611247, 1, 1.04719755, 0.148],
+      ["tree.broadleaf", 0.55, 0.04, 0.67, 0.15],
+      ["ground.wildflowers", -0.33, 0.362, 1.13, 0.4],
+      ["shore.sedge", -0.514, 0.121, 0.75, 0.3],
+      ["shore.pebbles", 0.165, -0.145, 1.03, -0.9]
+    ],
+    "landmark.watermill.GGRRGG": [
+      ["landmark.watermill", -0.0519615, -0.03, 1, 0.52359878],
+      ["landmark.waterwheel", -0.3931755, -0.227, 1, 0.52359878, 0.148],
+      ["tree.broadleaf_alt", 0.51, -0.24, 0.89, 1.2],
+      ["ground.wildflowers", 0.21, 0.465, 1.14, 0.7],
+      ["shore.pebbles", -0.188, -0.48, 0.84, 1.36],
+      ["shore.reeds", -0.572, 0.082, 0.71, 0.4]
     ]
   },
   "templates": {

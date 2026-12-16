@@ -1,9 +1,54 @@
 #include "assets/art_pack.hpp"
 #include "scene/decoration.hpp"
 #include "game/tile_templates.hpp"
+#include "io/obj_model.hpp"
 #include <cmath>
 #include <cassert>
 #include <fstream>
+
+// Project a prop onto one material of the actual tile surface.
+static bool covers(const TerrainMesh& surface, int group, float x, float z) {
+  const auto& indices = surface.indices[group];
+  for (size_t i=0; i<indices.size(); i+=3) {
+    bool inside = true;
+    for (int j=0; j<3; ++j) {
+      const auto* a = surface.vertices[indices[i+j]].position;
+      const auto* b = surface.vertices[indices[i+(j+1)%3]].position;
+      if ((b[2]-a[2])*(x-a[0])-(b[0]-a[0])*(z-a[2]) < -1e-7f) inside = false;
+    }
+    if (inside) return true;
+  }
+  return false;
+}
+
+static void check_banks(const Tile& river, const DecorationPose& pose, const DecorationMeshes& set,
+                        size_t mill, size_t wheel) {
+  const auto& vertices = set.tiles.at(pose.key);
+  assert(vertices.size() >= mill+wheel);
+  const float angle = -pose.rotation*3.14159265f/3;
+  for (int mask=0; mask<4; ++mask) {
+    PlacementScore contacts;
+    int outlet = 0;
+    for (int i=0; i<6; ++i)
+      if (river.edge(i)=='W') contacts.lake_mouths[i] = (mask & (1<<outlet++)) != 0;
+    const auto surface = make_textured_tile(river,1,.28f,contacts);
+    int dry = 0, wet = 0;
+    for (size_t i=0; i<mill+wheel; ++i) {
+      const auto* p = vertices[i].position;
+      const float x = p[0]*std::cos(angle)-p[2]*std::sin(angle);
+      const float z = p[0]*std::sin(angle)+p[2]*std::cos(angle);
+      if (i<mill && p[1]<=.14f) {
+        assert(covers(surface,0,x,z));
+        ++dry;
+      }
+      if (i>=mill && p[1]<.14f) {
+        assert(covers(surface,2,x,z));
+        ++wet;
+      }
+    }
+    assert(dry && wet);
+  }
+}
 
 int main(int argc, char** argv) {
   assert(argc == 2);
@@ -15,7 +60,7 @@ int main(int argc, char** argv) {
   assert(catalog[1].id=="cozy" && catalog[2].id=="orchard");
   for (const auto& pack : catalog) {
     assert(pack.error.empty() && !pack.name.empty());
-    assert(pack.models.size()==14 && !pack.board_background.empty());
+    assert(pack.models.size()==(pack.id=="valley" ? 17 : 14) && !pack.board_background.empty());
     assert(pack.bank_texture.filename() == "bank.png");
     for (const auto* slot : {"shore.lilies", "shore.sedge", "shore.pebbles"})
       assert(pack.models.count(slot));
@@ -28,17 +73,33 @@ int main(int argc, char** argv) {
   const auto valley = build_decorations(layout,defaults,defaults);
   const auto autumn = build_decorations(layout,catalog[1],defaults);
   const auto spring = build_decorations(layout,catalog[2],defaults);
-  assert(valley.tiles.size()==tile_templates.size()+2);
+  const auto mill = read_obj_model(defaults.models.at("landmark.watermill"),defaults.directory);
+  const auto wheel = read_obj_model(defaults.models.at("landmark.waterwheel"),defaults.directory);
+  assert(!mill.empty() && !wheel.empty());
+  const Tile village{tile_templates[3].edges,3};
+  assert(decoration_pose(village).key=="VVVVVV");
+  assert(decoration_pose(village,"landmark.town_hall").key=="landmark.town_hall");
   const auto bare = read_art_pack(packs.parent_path().parent_path()/"tests"/"fixtures"/"test_placeholder");
   assert(bare.error.empty() && bare.models.empty() && bare.bank_texture.empty());
   const auto fallback = build_decorations(layout,bare,defaults);
   for (const auto* set : {&valley,&autumn,&spring,&fallback}) {
+    assert(set->tiles.size()==tile_templates.size()+2+4);
+    for (const auto* key : {"landmark.town_hall", "landmark.watermill.GGRGGR",
+                            "landmark.watermill.GGRGRG", "landmark.watermill.GGRRGG"}) {
+      const auto& mesh = set->tiles.at(key);
+      assert(!mesh.empty() && mesh.size()%3==0);
+      for (const auto& v : mesh) {
+        const auto* p = v.position;
+        assert(std::isfinite(p[1]) && p[0]*p[0]+p[2]*p[2]<1);
+        const auto* n = v.normal;
+        assert(std::fabs(n[0]*n[0]+n[1]*n[1]+n[2]*n[2]-1)<.001f);
+      }
+    }
     assert(!set->village.empty() && !set->duck.empty());
     assert(set->village.size()%3==0 && set->duck.size()%3==0);
   }
   assert(valley.village.size()==fallback.village.size());
   assert(valley.duck.size()==fallback.duck.size());
-  assert(autumn.tiles.size()==tile_templates.size()+2 && spring.tiles.size()==tile_templates.size()+2);
   for (int i = 0; i < int(tile_templates.size()); ++i) {
     const auto key = decoration_pose({tile_templates[i].edges, i}).key;
     const auto& mesh = valley.tiles.at(key);
@@ -74,6 +135,9 @@ int main(int argc, char** argv) {
       Tile river{tile_templates[0].edges, 18, 1};
       river.edges[a] = river.edges[b] = 'W';
       const auto pose = decoration_pose(river);
+      const auto landmark = decoration_pose(river,"landmark.watermill");
+      assert(landmark.key=="landmark.watermill."+pose.key && landmark.rotation==pose.rotation);
+      check_banks(river,landmark,valley,mill.size(),wheel.size());
       assert(valley.tiles.count(pose.key) && autumn.tiles.count(pose.key) && spring.tiles.count(pose.key));
       for (int d = 0; d < 6; ++d)
         assert((pose.key[(d+pose.rotation)%6] == 'R') == (river.edge(d) == 'W'));

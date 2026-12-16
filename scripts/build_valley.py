@@ -251,6 +251,8 @@ def build():
     for key in ICONS:
         icon(key,False,('#374f45','#fff1ce','#eda45d')).save(PACK/manifest['ui'][key])
     write_json(PACK/'manifest.json',manifest)
+    from build_landmarks import build as build_landmarks
+    build_landmarks()
 
 
 if __name__=='__main__':

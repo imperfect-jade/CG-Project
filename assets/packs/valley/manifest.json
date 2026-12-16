@@ -55,7 +55,10 @@
     "animal.fawn": "models/fawn.obj",
     "shore.lilies": "models/lilies.obj",
     "shore.sedge": "models/sedge.obj",
-    "shore.pebbles": "models/pebbles.obj"
+    "shore.pebbles": "models/pebbles.obj",
+    "landmark.town_hall": "models/town_hall.obj",
+    "landmark.watermill": "models/watermill.obj",
+    "landmark.waterwheel": "models/waterwheel.obj"
   },
   "ui": {
     "terrain.G": "ui/terrain.G.png",

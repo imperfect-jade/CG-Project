@@ -8,7 +8,8 @@ struct DecorationPose {
   int rotation;
 };
 
-DecorationPose decoration_pose(const Tile& tile);
+// Empty selects ordinary scenery. Landmark slots replace the entire layout.
+DecorationPose decoration_pose(const Tile& tile, const std::string& landmark = {});
 
 // Edge layouts face +X (edge 5) and are instantiated only on the lake side.
 const char* shoreline_layout(const Tile& tile, const PlacementScore& contacts, int edge);
