@@ -17,7 +17,7 @@ else()
 endif()
 
 add_library(hexhaven_core src/assets/art_pack.cpp src/io/obj_model.cpp src/io/player_profile.cpp
-  src/scene/decoration.cpp src/scene/hex_mesh.cpp src/scene/terrain_mesh.cpp
+  src/scene/decoration.cpp src/scene/hex_mesh.cpp src/scene/terrain_mesh.cpp src/scene/scene_object.cpp
   src/scene/river_mesh.cpp src/scene/camera.cpp
   src/game/landmarks.cpp src/game/rules.cpp src/game/river.cpp src/game/session.cpp
   src/app/app_state.cpp src/app/creative.cpp src/app/normal_flow.cpp)
@@ -118,4 +118,10 @@ if(BUILD_TESTING)
     copy_mingw_runtime(test_rivers)
   endif()
   add_test(NAME rivers COMMAND test_rivers)
+  add_executable(test_creative_objects tests/test_creative_objects.cpp)
+  target_link_libraries(test_creative_objects PRIVATE hexhaven_core)
+  if(MINGW)
+    copy_mingw_runtime(test_creative_objects)
+  endif()
+  add_test(NAME creative_objects COMMAND test_creative_objects)
 endif()

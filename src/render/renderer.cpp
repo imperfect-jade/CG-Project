@@ -1221,15 +1221,16 @@ void Renderer::draw_editor(const AppState& state, const Camera& camera, int widt
   if (e.save_error) sign_text(hud,title_glyphs_,U"快捷栏保存失败",0,.68f,.004f,aspect,pine);
   if (e.panel==BuildPanel::Tools) {
     const int first=static_cast<int>(e.first_tool());
-    const int count=static_cast<int>(BuildTool::Grid)+1-first;
-    const float top=.63f, bottom=top-.19f*count-.27f;
+    const int count=static_cast<int>(BuildTool::Fit)+1-first;
+    const float top=.63f, bottom=top-.155f*count-.24f;
     rounded_panel(hud,-.92f,bottom,.61f,top-bottom,.05f,aspect,pine);
     sign_text(hud,title_glyphs_,occupied?U"地块操作":U"建造工具",-.615f,top-.11f,.0045f,aspect,honey);
     const std::u32string_view labels[]={U"复制",U"替换",U"删除",U"撤销",U"重做",
-                                      e.show_grid?U"隐藏网格":U"显示网格"};
+                                      e.show_grid?U"隐藏网格":U"显示网格",
+                                      e.river_snap?U"关闭河流吸附":U"开启河流吸附",U"镜头取景"};
     for (int i=first;i<first+count;++i) {
       const auto action=static_cast<BuildTool>(i);
-      const float y=top-.32f-(i-first)*.19f;
+      const float y=top-.30f-(i-first)*.155f;
       const bool active=e.tool==action;
       const bool enabled=e.enabled(action);
       if (active) rounded_panel(hud,-.88f,y-.082f,.53f,.164f,.028f,aspect,enabled?honey:ink);

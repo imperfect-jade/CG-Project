@@ -1,12 +1,14 @@
 #pragma once
 #include "game/session.hpp"
+#include "scene/scene_object.hpp"
 #include <filesystem>
 #include <deque>
 #include <optional>
+#include <vector>
 
-enum class BuildPanel { Map, Library, Assign, Tools, Move, ReplaceLibrary, Replace, Leave };
+enum class BuildPanel { Map, Library, Assign, Tools, Move, ReplaceLibrary, Replace, ReplaceChoice, ConfirmDelete, Leave };
 
-enum class BuildTool { Copy, Replace, Delete, Undo, Redo, Grid };
+enum class BuildTool { Copy, Replace, Delete, Undo, Redo, Grid, RiverSnap, Fit };
 
 struct Creative {
   static constexpr int columns = 4, page_size = 8;
@@ -16,18 +18,24 @@ struct Creative {
   BuildPanel panel = BuildPanel::Map;
   HexCoord cursor{};
   bool show_grid = true;
+  bool river_snap = false;
+  bool fit_requested = false;
   Tile brush{tile_templates[0].edges,0};
   std::vector<PlacedTile> board;
+  std::vector<SceneObject> objects;
+  int selected_object = 0;
   std::vector<int> choices;
   int category = 0, focus = 0, slot = 0, assign_slot = 0;
+  int replace_choice = 0;
   unsigned revision = 0;
   bool save_error = false;
 
   void start(const PlayerProfile& profile);
+  void set_decoration_layout(const DecorationLayout* layout) { decorations = layout; }
   void open_library();
   void open_tools();
   bool browsing() const { return panel==BuildPanel::Library || panel==BuildPanel::ReplaceLibrary; }
-  bool staging() const { return panel==BuildPanel::Move || panel==BuildPanel::Replace; }
+  bool staging() const { return panel==BuildPanel::Move || panel==BuildPanel::Replace || panel==BuildPanel::ReplaceChoice; }
   bool can_move_cursor() const { return panel==BuildPanel::Map || panel==BuildPanel::Move; }
   const Tile& preview() const { return staging()?pending:brush; }
   std::vector<PlacedTile> preview_board() const;
@@ -47,19 +55,54 @@ struct Creative {
   void load_slots(const std::filesystem::path& path, const PlayerProfile& profile);
   void save_slots(const std::filesystem::path& path);
 
+  const SceneObject* selected() const;
+  bool cycle_object(int step);
+  int add_scene_object(SceneObject object);
+  bool move_selected_object(float dx, float dz);
+  bool rotate_selected_object(int steps);
+  bool scale_selected_object(float factor);
+  bool toggle_selected_binding();
+  bool delete_selected_object();
+  bool clear_scenery(HexCoord coord);
+  bool scenery_modified(HexCoord coord) const;
+  std::size_t tile_index(HexCoord coord) const;
+  const PlacedTile* tile_at(HexCoord coord) const;
+  std::vector<SceneObject> defaults_for(const Tile& tile, HexCoord coord) const;
+
  private:
-  struct Edit {
+  struct TileChange {
     std::size_t index;
     std::optional<PlacedTile> before, after;
+  };
+  struct ObjectChange {
+    std::size_t index;
+    std::optional<SceneObject> before, after;
+  };
+  struct Edit {
+    std::vector<TileChange> tiles;
+    std::vector<ObjectChange> objects;
+    bool empty() const { return tiles.empty() && objects.empty(); }
   };
   std::deque<Edit> history;
   std::size_t applied = 0;
   std::size_t source_index = 0;
   Tile pending;
+  const DecorationLayout* decorations = nullptr;
+  int next_object_id = 1;
   std::size_t cursor_index() const;
+  std::size_t object_index(int id) const;
+  void apply_tile_change(const TileChange& change, bool forward);
+  void apply_object_change(const ObjectChange& change, bool forward);
   void apply_edit(const Edit& edit, bool forward);
-  void record(std::size_t index, std::optional<PlacedTile> after);
+  void commit(Edit edit);
+  void update_tile(std::size_t index, const PlacedTile& after);
+  void delete_tile(std::size_t index);
+  bool delete_needs_confirmation(std::size_t index) const;
+  void apply_replace(bool preserve);
+  void add_default_objects(Edit& edit, const Tile& tile, HexCoord coord, std::size_t first_index);
+  std::vector<std::size_t> bound_object_indices(HexCoord coord) const;
   void use_tool();
+  void sanitize_selection();
   std::bitset<landmarks.size()> unlocked;
   void filter();
   void select(int id);

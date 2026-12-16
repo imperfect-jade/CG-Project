@@ -5,6 +5,7 @@
 #include "reward_rumble.hpp"
 #include "render/renderer.hpp"
 #include "scene/camera.hpp"
+#include "scene/decoration.hpp"
 #include <SDL.h>
 #include "render/gles.hpp"
 #include <array>
@@ -83,6 +84,12 @@ int main(int argc, char** argv) {
   Music music;
   music.init(std::filesystem::u8path(assets));
   AppState state;
+  DecorationLayout decoration_layout;
+  try {
+    decoration_layout = read_decoration_layout(
+        std::filesystem::u8path(assets)/"layouts"/"countryside.json");
+  } catch (const std::exception&) {}
+  state.editor.set_decoration_layout(&decoration_layout);
   NormalFlow flow;
   if (!smoke) flow.open_profile(std::filesystem::u8path(assets).parent_path()/"player.profile");
   const auto slots_path=std::filesystem::u8path(assets).parent_path()/"creative.slots";

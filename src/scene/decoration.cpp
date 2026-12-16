@@ -24,13 +24,56 @@ const char* shoreline_layout(const Tile& tile, const PlacementScore& contacts, i
   return contacts.edges[edge]<0 ? "lake_bank" : nullptr;
 }
 
-DecorationMeshes build_decorations(const std::filesystem::path& layout, const ArtPack& pack,
-                                   const ArtPack& defaults) {
+namespace {
+std::vector<DecorationInstance> read_instances(const picojson::value& instances) {
+  if (!instances.is<picojson::array>()) throw std::runtime_error("Invalid decoration list");
+  std::vector<DecorationInstance> result;
+  for (const auto& prop : instances.get<picojson::array>()) {
+    if (!prop.is<picojson::array>()) throw std::runtime_error("Invalid decoration instance");
+    const auto size = prop.get<picojson::array>().size();
+    if ((size!=5 && size!=6) || !prop.get(0).is<std::string>())
+      throw std::runtime_error("Invalid decoration instance");
+    for (std::size_t i=1; i<size; ++i)
+      if (!prop.get(i).is<double>()) throw std::runtime_error("Invalid decoration transform");
+    result.push_back({prop.get(0).get<std::string>(),
+                      static_cast<float>(prop.get(1).get<double>()),
+                      static_cast<float>(size==6 ? prop.get(5).get<double>() : 0.0),
+                      static_cast<float>(prop.get(2).get<double>()),
+                      static_cast<float>(prop.get(3).get<double>()),
+                      static_cast<float>(prop.get(4).get<double>())});
+  }
+  return result;
+}
+}
+
+DecorationLayout read_decoration_layout(const std::filesystem::path& layout) {
   std::ifstream input(layout);
   picojson::value document;
   if (!input || !picojson::parse(document,input).empty() || !document.is<picojson::object>() ||
       !document.get("templates").is<picojson::object>())
     throw std::runtime_error("Invalid countryside layout");
+
+  DecorationLayout result;
+  for (const auto& entry : document.get("templates").get<picojson::object>()) {
+    if (entry.first.size()!=6) throw std::runtime_error("Invalid decoration template");
+    result[entry.first] = read_instances(entry.second);
+  }
+  const auto& landmarks = document.get("landmarks");
+  if (!landmarks.is<picojson::object>()) throw std::runtime_error("Missing landmark layouts");
+  for (const auto& entry : landmarks.get<picojson::object>()) {
+    if (entry.first.rfind("landmark.",0)!=0) throw std::runtime_error("Invalid landmark key");
+    result[entry.first] = read_instances(entry.second);
+  }
+  const auto& shores = document.get("shorelines");
+  if (!shores.is<picojson::object>()) throw std::runtime_error("Missing shoreline layouts");
+  for (const auto* key : {"lake_mouth","lake_bank"})
+    result[key] = read_instances(shores.get(key));
+  return result;
+}
+
+DecorationMeshes build_decorations(const std::filesystem::path& layout, const ArtPack& pack,
+                                   const ArtPack& defaults) {
+  const auto parsed = read_decoration_layout(layout);
 
   std::map<std::string,std::vector<ModelVertex>> models;
   auto load_model = [&](const std::string& slot, const ArtPack& source) {
@@ -53,34 +96,12 @@ DecorationMeshes build_decorations(const std::filesystem::path& layout, const Ar
     }
   };
   DecorationMeshes meshes;
-  auto assemble = [&](const std::string& key, const picojson::value& instances) {
-    if (!instances.is<picojson::array>()) throw std::runtime_error("Invalid decoration list");
-    auto& vertices = meshes.tiles[key];
-    for (const auto& prop : instances.get<picojson::array>()) {
-      if (!prop.is<picojson::array>()) throw std::runtime_error("Invalid decoration instance");
-      const auto size = prop.get<picojson::array>().size();
-      if ((size!=5 && size!=6) || !prop.get(0).is<std::string>())
-        throw std::runtime_error("Invalid decoration instance");
-      for (std::size_t i=1; i<size; ++i)
-        if (!prop.get(i).is<double>()) throw std::runtime_error("Invalid decoration transform");
-      const float lift = size==6 ? prop.get(5).get<double>() : 0.f;
-      place(vertices,prop.get(0).get<std::string>(),prop.get(1).get<double>(),.14f+lift,
-            prop.get(2).get<double>(),prop.get(3).get<double>(),prop.get(4).get<double>());
-    }
-  };
-  for (const auto& entry : document.get("templates").get<picojson::object>()) {
-    if (entry.first.size()!=6) throw std::runtime_error("Invalid decoration template");
-    assemble(entry.first,entry.second);
+  for (const auto& entry : parsed) {
+    auto& vertices = meshes.tiles[entry.first];
+    for (const auto& instance : entry.second)
+      place(vertices,instance.model,instance.x,.14f+instance.lift,instance.z,
+            instance.scale,instance.yaw);
   }
-  const auto& landmarks = document.get("landmarks");
-  if (!landmarks.is<picojson::object>()) throw std::runtime_error("Missing landmark layouts");
-  for (const auto& entry : landmarks.get<picojson::object>()) {
-    if (entry.first.rfind("landmark.",0)!=0) throw std::runtime_error("Invalid landmark key");
-    assemble(entry.first,entry.second);
-  }
-  const auto& shores = document.get("shorelines");
-  if (!shores.is<picojson::object>()) throw std::runtime_error("Missing shoreline layouts");
-  for (const auto* key : {"lake_mouth","lake_bank"}) assemble(key,shores.get(key));
   // One continuous diorama. Keep the approach from +Z clear for the camera.
   auto& village = meshes.village;
   place(village,"building.cottage",0,0,0,1,0);
