@@ -41,7 +41,8 @@ static void test_creative() {
   app.apply(Action::Confirm);
   assert(e.board.size()==1 && e.board.front().tile.rotation==5 && !e.board.front().tile.quest);
   app.apply(Action::Confirm);
-  assert(e.board.size()==1);
+  assert(e.board.size()==1 && e.panel==BuildPanel::Move);
+  app.apply(Action::Back);
   for (int i=0;i<6;++i) app.move_creative_cursor(5);
   assert(e.place() && e.board.back().coord.q==6 && e.board.back().tile.rotation==5);
   e.rotate(1);
@@ -81,7 +82,87 @@ static void test_creative() {
   std::filesystem::remove(path);
 }
 
+static void test_edit_history() {
+  Creative e;
+  e.start({});
+  e.select_slot(3);
+  e.rotate(1);
+  assert(e.place());
+  const HexCoord origin{}, neighbor{1,0}, destination{5,-2};
+  e.cursor=neighbor;
+  e.select_slot(1);
+  assert(e.place());
+  e.cursor=origin;
+  e.confirm();
+  e.rotate(1);
+  e.cursor=neighbor;
+  e.confirm();
+  assert(e.panel==BuildPanel::Move && e.preview_board().size()==1);
+  assert(e.board.size()==2 && e.board[0].coord==origin);
+  e.back();
+  assert(e.cursor==origin && e.board[0].tile.rotation==1);
+  e.confirm();
+  e.cursor=destination;
+  e.rotate(1);
+  const auto preview=e.preview_board();
+  assert(preview.size()==2 && preview.back().coord==destination && preview.back().tile.rotation==2);
+  e.confirm();
+  assert(e.board[0].coord==destination && e.board[0].tile.rotation==2);
+  e.undo();
+  assert(e.cursor==origin && e.board[0].tile.rotation==1);
+  e.redo();
+  assert(e.cursor==destination && e.board[0].tile.rotation==2);
+  e.open_tools();
+  e.confirm();
+  assert(e.brush.template_index==18 && e.brush.rotation==2 && e.board.size()==2);
+  e.open_tools();
+  e.navigate(0,-1);
+  e.confirm();
+  assert(e.panel==BuildPanel::ReplaceLibrary);
+  e.navigate(1,0);
+  e.confirm();
+  assert(e.panel==BuildPanel::Replace && e.preview().template_index==19);
+  e.rotate(-1);
+  e.back();
+  assert(e.board[0].tile.template_index==18 && e.brush.rotation==2);
+  e.open_tools();
+  e.navigate(0,-1);
+  e.confirm();
+  e.navigate(1,0);
+  e.confirm();
+  e.rotate(-1);
+  e.confirm();
+  assert(e.board[0].tile.template_index==19 && e.board[0].tile.rotation==1);
+  e.open_tools();
+  e.navigate(0,-1);
+  e.navigate(0,-1);
+  e.confirm();
+  assert(e.board.size()==1 && e.board[0].coord==neighbor);
+  e.open_tools();
+  assert(e.tool==BuildTool::Undo);
+  e.confirm();
+  assert(e.board.size()==2 && e.board[0].tile.template_index==19);
+  e.undo();
+  assert(e.board[0].tile.template_index==18 && e.board[0].tile.rotation==2);
+  e.redo();
+  e.redo();
+  assert(e.board.size()==1 && e.board[0].coord==neighbor);
+  e.undo();
+  e.confirm();
+  e.confirm(); // Picking up and putting back without changes preserves redo.
+  assert(e.enabled(BuildTool::Redo));
+  e.rotate(1);
+  assert(!e.enabled(BuildTool::Redo));
+  e.start({});
+  for (int i=0;i<25;++i) { e.cursor={i,0}; assert(e.place()); }
+  for (int i=0;i<25;++i) e.undo();
+  assert(e.board.size()==5 && !e.enabled(BuildTool::Undo));
+  for (int i=0;i<25;++i) e.redo();
+  assert(e.board.size()==25 && !e.enabled(BuildTool::Redo));
+}
+
 int main() {
+  test_edit_history();
   test_creative();
   HoldMotion hold;
   hold.press();

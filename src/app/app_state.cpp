@@ -8,6 +8,7 @@ void AppState::move_collection(int horizontal, int vertical) {
 }
 
 void AppState::move_creative_cursor(int direction) {
+  if (!editor.can_move_cursor()) return;
   const auto step = hex_neighbors[direction];
   editor.cursor.q += step.q;
   editor.cursor.r += step.r;
@@ -18,7 +19,7 @@ void AppState::apply(Action action, const PlayerProfile& profile) {
   if (screen == Screen::Editor) {
     if ((action==Action::Back && editor.back()) ||
         (action==Action::Confirm && editor.panel==BuildPanel::Leave)) {
-      editor.board.clear();
+      editor.start(profile);
       screen=creative_selection ? Screen::Worlds : Screen::Creative;
     } else if (action==Action::Confirm) editor.confirm();
     return;

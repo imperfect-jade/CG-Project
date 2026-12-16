@@ -101,7 +101,12 @@ int main(int argc, char** argv) {
     camera.target = {1.7320508f*(cell.q+.5f*cell.r),0,1.5f*cell.r};
   };
   auto back = [&] {
-    if (state.screen != Screen::Normal) { state.apply(Action::Back); return; }
+    if (state.screen != Screen::Normal) {
+      const auto previous=state.editor.cursor;
+      state.apply(Action::Back,flow.profile());
+      if (state.screen==Screen::Editor && !(previous==state.editor.cursor)) center_editor();
+      return;
+    }
     if (flow.page() == NormalPage::Entry) state.apply(Action::Back);
     else flow.back();
     camera_holds = {};
@@ -123,8 +128,11 @@ int main(int argc, char** argv) {
     if (state.screen == Screen::Materials) { renderer.choose_material(); return; }
     if (state.screen != Screen::Normal) {
       const Screen before = state.screen;
+      const auto previous=state.editor.cursor;
       const bool assigning=before==Screen::Editor && state.editor.panel==BuildPanel::Assign;
       state.apply(Action::Confirm,flow.profile());
+      if (before==Screen::Editor && state.screen==Screen::Editor && !(previous==state.editor.cursor))
+        center_editor();
       if (assigning && !smoke) state.editor.save_slots(slots_path);
       if (before!=Screen::Editor && state.screen==Screen::Editor) {
         camera = {};
@@ -168,12 +176,12 @@ int main(int argc, char** argv) {
     if (state.screen==Screen::Editor) state.editor.open_library();
   };
   auto toggle_overlay = [&] {
-    if (state.screen == Screen::Editor && state.editor.panel==BuildPanel::Map) state.editor.show_grid = !state.editor.show_grid;
+    if (state.screen==Screen::Editor) state.editor.open_tools();
     else if (state.screen == Screen::Normal && flow.page() == NormalPage::Playing)
       flow.game()->toggle_task_highlight();
   };
   auto direction_key = [&](int horizontal, int vertical) {
-    if (state.screen==Screen::Editor && state.editor.panel!=BuildPanel::Map) {
+    if (state.screen==Screen::Editor && !state.editor.can_move_cursor()) {
       state.editor.navigate(horizontal,vertical);
       return;
     }
@@ -249,7 +257,20 @@ int main(int argc, char** argv) {
         continue;
       }
       if (event.type == SDL_KEYDOWN && !event.key.repeat) {
-        switch (event.key.keysym.sym) {
+        const auto key=event.key.keysym.sym;
+        if (state.screen==Screen::Editor && (event.key.keysym.mod & KMOD_CTRL) &&
+            (key==SDLK_z || key==SDLK_y)) {
+          const auto previous=state.editor.cursor;
+          if (key==SDLK_z) state.editor.undo();
+          else state.editor.redo();
+          if (!(previous==state.editor.cursor)) center_editor();
+          continue;
+        }
+        switch (key) {
+          case SDLK_g:
+            if (state.screen==Screen::Editor && state.editor.panel==BuildPanel::Map)
+              state.editor.show_grid=!state.editor.show_grid;
+            break;
           case SDLK_UP: direction_key(0, 1); break;
           case SDLK_DOWN: direction_key(0, -1); break;
           case SDLK_LEFT: direction_key(-1, 0); break;
@@ -328,7 +349,7 @@ int main(int argc, char** argv) {
       music.rustle();
     entrance.advance(seconds);
     award_time = std::fmax(0.0f, award_time - seconds);
-    const bool editing = state.screen == Screen::Editor && state.editor.panel==BuildPanel::Map;
+    const bool editing = state.screen == Screen::Editor && state.editor.can_move_cursor();
     if (editing || (!entrance.active() && state.screen == Screen::Normal && flow.page() == NormalPage::Playing)) {
       if (!editing) flow.advance_notice(seconds);
       const Uint8* keys = SDL_GetKeyboardState(nullptr);
@@ -400,12 +421,20 @@ int main(int argc, char** argv) {
       if (frames == 18) { confirm(); rotate(1); }
       if (frames == 19) confirm();
       if (frames == 20) { state.move_creative_cursor(5); state.editor.select_slot(3); }
-      if (frames == 21) { confirm(); toggle_overlay(); }
+      if (frames == 21) confirm();
       if (frames == 22) rotate(1);
-      if (frames == 23) back();
-      if (frames == 24) { confirm(); direction_key(0,-1); confirm(); }
-      if (frames == 25) confirm();
-      if (frames >= 26) state.screen = Screen::Quit;
+      if (frames == 23) toggle_overlay();
+      if (frames == 24) { direction_key(0,-1); confirm(); }
+      if (frames == 25) { direction_key(1,0); confirm(); }
+      if (frames == 26) { confirm(); confirm(); state.move_creative_cursor(0); }
+      if (frames == 27) { rotate(1); confirm(); }
+      if (frames == 28) { toggle_overlay(); direction_key(0,-1); direction_key(0,-1); confirm(); }
+      if (frames == 29) state.editor.undo();
+      if (frames == 30) state.editor.redo();
+      if (frames == 31) back();
+      if (frames == 32) { confirm(); direction_key(0,-1); confirm(); }
+      if (frames == 33) confirm();
+      if (frames >= 34) state.screen = Screen::Quit;
     }
   }
   music.close();

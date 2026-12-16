@@ -100,6 +100,7 @@ class Renderer {
   void draw_mesh(const GpuMesh& mesh, bool textured);
   void upload_board(const std::vector<PlacedTile>& placed);
   void draw_board(const std::vector<PlacedTile>& placed);
+  std::vector<PlacedTile> editor_preview_;
   void draw_library(const Creative& editor,int width,int height);
   void thumbnail(int id,float x,float y,float size,int width,int height);
   unsigned cached_revision_ = 0;

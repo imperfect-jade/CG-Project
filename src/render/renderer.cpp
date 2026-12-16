@@ -1018,6 +1018,7 @@ void Renderer::draw(const AppState& state, const NormalFlow& flow, const Camera&
     draw_editor(state,camera,width,height);
     return;
   }
+  if (cached_brush_!=-1) editor_preview_={};
   cached_brush_=-1;
   if (state.screen!=Screen::Normal || flow.choosing_game()) {
     if (pause_signs_.opening()>0) pause_signs_={};
@@ -1085,7 +1086,7 @@ void Renderer::draw_library(const Creative& e,int width,int height) {
   };
   rounded_panel(page,-.95f,-.93f,1.90f,1.86f,.065f,aspect,parchment);
   rounded_panel(page,-.91f,.63f,1.82f,.24f,.04f,aspect,pine);
-  text(U"地块库",-.75f,.75f,.0049f,honey);
+  text(e.panel==BuildPanel::ReplaceLibrary?U"替换为":U"地块库",-.75f,.75f,.0049f,honey);
   constexpr std::u32string_view categories[]={U"全部",U"草地",U"林地",U"水系",U"聚落",U"地标"};
   for (int i=0;i<6;++i) {
     const float x=-.46f+.245f*i;
@@ -1123,10 +1124,12 @@ void Renderer::draw_library(const Creative& e,int width,int height) {
   }
   rounded_panel(page,-.91f,-.86f,1.82f,.17f,.04f,aspect,pine);
 #ifdef _WIN32
-  text(assigning?U"左右选槽   ENTER 绑定   ESC 取消":U"方向键选择   Q/E 分类   ENTER 使用   X 设快捷   ESC 返回",
+  text(e.panel==BuildPanel::ReplaceLibrary?U"方向键选择   Q/E 分类   ENTER 预览   ESC 取消":
+       assigning?U"左右选槽   ENTER 绑定   ESC 取消":U"方向键选择   Q/E 分类   ENTER 使用   X 设快捷   ESC 返回",
        0,-.77f,.00325f,parchment);
 #else
-  text(assigning?U"左右选槽   A 绑定   B 取消":U"方向键选择   L/R 分类   A 使用   X 设快捷   B 返回",
+  text(e.panel==BuildPanel::ReplaceLibrary?U"方向键选择   L/R 分类   A 预览   B 取消":
+       assigning?U"左右选槽   A 绑定   B 取消":U"方向键选择   L/R 分类   A 使用   X 设快捷   B 返回",
        0,-.77f,.0033f,parchment);
 #endif
   upload(hud_gpu_,page);
@@ -1146,7 +1149,7 @@ void Renderer::draw_editor(const AppState& state, const Camera& camera, int widt
   gl_.uniform1(terrain_rotation_,0);
   gl_.uniform3(terrain_tint_,1,1,1);
   gl_.uniform3(terrain_offset_,0,0,0);
-  if (e.panel==BuildPanel::Library || e.panel==BuildPanel::Assign) {
+  if (e.browsing() || e.panel==BuildPanel::Assign) {
     gl_.uniform_matrix(terrain_mvp_,1,GL_FALSE,ui_identity.data());
     draw_library(e,width,height);
     return;
@@ -1171,17 +1174,17 @@ void Renderer::draw_editor(const AppState& state, const Camera& camera, int widt
     gl_.uniform1(terrain_opacity_,1);
   }
   const Tile* occupied=e.placed_at_cursor();
-  const Tile& current=occupied?*occupied:e.brush;
+  const auto& preview=e.preview();
+  const Tile& current=occupied?*occupied:preview;
   // Include the preview in adjacency for both sides of every shared edge.
-  if (cached_brush_!=e.brush.template_index || cached_rotation_!=e.brush.rotation ||
+  if (cached_brush_!=preview.template_index || cached_rotation_!=preview.rotation ||
       cached_revision_!=e.revision || !(cached_cursor_==cell)) {
-    auto pieces=e.board;
-    if (!occupied) pieces.push_back({cell,e.brush});
-    upload_board(pieces);
+    editor_preview_=e.preview_board();
+    upload_board(editor_preview_);
     cached_revision_=e.revision;
     cached_cursor_=cell;
-    cached_brush_=e.brush.template_index;
-    cached_rotation_=e.brush.rotation;
+    cached_brush_=preview.template_index;
+    cached_rotation_=preview.rotation;
     cached_draw_count_=-1; // Normal shares the board buffers.
   }
   gl_.enable(GL_DEPTH_TEST);
@@ -1189,13 +1192,11 @@ void Renderer::draw_editor(const AppState& state, const Camera& camera, int widt
                camera.target[2]+view[10]*camera.distance);
   gl_.uniform3(terrain_offset_,0,0,0);
   gl_.uniform1(terrain_unlit_,0);
-  draw_board(e.board);
-  gl_.uniform3(terrain_offset_,x,0,z);
-  if (!occupied) draw_decorations(e.brush);
+  draw_board(editor_preview_);
   gl_.uniform1(terrain_rotation_,0);
   gl_.uniform1(terrain_unlit_,1);
   gl_.uniform3(terrain_offset_,x,.165f,z);
-  if (occupied) gl_.uniform3(terrain_tint_,1,.38f,.35f);
+  if (occupied && e.staging()) gl_.uniform3(terrain_tint_,1,.38f,.35f);
   draw_mesh(grid_rings_[0],false);
   gl_.uniform3(terrain_tint_,1,1,1);
   gl_.disable(GL_DEPTH_TEST);
@@ -1211,10 +1212,42 @@ void Renderer::draw_editor(const AppState& state, const Camera& camera, int widt
   rounded_panel(hud,.94f-w,.79f,w,.12f,.04f,aspect,pine);
   append_text(hud,coords,.985f-w,.828f,.0064f,parchment);
   rounded_panel(hud,-.23f,.79f,.54f,.12f,.04f,aspect,pine);
-  sign_text(hud,title_glyphs_,occupied?U"已占用":U"预览",-.07f,.85f,.0038f,aspect,occupied?Color{1,.61f,.48f}:honey);
+  const bool blocked=occupied && e.staging();
+  const auto status=blocked?U"已占用":occupied?U"已选中":
+                    e.panel==BuildPanel::Move?U"移动中":e.panel==BuildPanel::Replace?U"替换中":U"预览";
+  sign_text(hud,title_glyphs_,status,-.07f,.85f,.0038f,aspect,blocked?Color{1,.61f,.48f}:honey);
   append_text(hud,std::to_string(e.board.size()),.06f,.826f,.0068f,parchment);
   sign_text(hud,title_glyphs_,U"块",.26f,.85f,.0034f,aspect,parchment);
   if (e.save_error) sign_text(hud,title_glyphs_,U"快捷栏保存失败",0,.68f,.004f,aspect,pine);
+  if (e.panel==BuildPanel::Tools) {
+    const int first=static_cast<int>(e.first_tool());
+    const int count=static_cast<int>(BuildTool::Grid)+1-first;
+    const float top=.63f, bottom=top-.19f*count-.27f;
+    rounded_panel(hud,-.92f,bottom,.61f,top-bottom,.05f,aspect,pine);
+    sign_text(hud,title_glyphs_,occupied?U"地块操作":U"建造工具",-.615f,top-.11f,.0045f,aspect,honey);
+    const std::u32string_view labels[]={U"复制",U"替换",U"删除",U"撤销",U"重做",
+                                      e.show_grid?U"隐藏网格":U"显示网格"};
+    for (int i=first;i<first+count;++i) {
+      const auto action=static_cast<BuildTool>(i);
+      const float y=top-.32f-(i-first)*.19f;
+      const bool active=e.tool==action;
+      const bool enabled=e.enabled(action);
+      if (active) rounded_panel(hud,-.88f,y-.082f,.53f,.164f,.028f,aspect,enabled?honey:ink);
+      const auto color=!enabled?Color{.55f,.62f,.59f}:active?pine:parchment;
+      sign_text(hud,title_glyphs_,labels[i],-.615f,y,.0043f,aspect,color);
+    }
+    rounded_panel(hud,-.91f,-.93f,1.82f,.13f,.04f,aspect,pine);
+#ifdef _WIN32
+    sign_text(hud,title_glyphs_,U"上下选择   ENTER 确认   ESC 返回   CTRL+Z 撤销   CTRL+Y 重做",
+              0,-.86f,.0031f,aspect,parchment);
+#else
+    sign_text(hud,title_glyphs_,U"上下选择    A 确认    B 返回",0,-.86f,.0038f,aspect,parchment);
+#endif
+    upload(hud_gpu_,hud);
+    draw_mesh(hud_gpu_,false);
+    gl_.enable(GL_DEPTH_TEST);
+    return;
+  }
   if (e.panel==BuildPanel::Leave) {
     rounded_panel(hud,-.69f,-.27f,1.38f,.54f,.06f,aspect,pine);
     sign_text(hud,title_glyphs_,U"退出将丢失本次建造",0,.11f,.005f,aspect,honey);
@@ -1228,7 +1261,7 @@ void Renderer::draw_editor(const AppState& state, const Camera& camera, int widt
     gl_.enable(GL_DEPTH_TEST);
     return;
   }
-  for (int i=0;i<7;++i) {
+  if (!e.staging()) for (int i=0;i<7;++i) {
     const float u=(i-3)*.192f;
     const bool selected=e.slots[i]==e.brush.template_index && i==e.slot;
     rounded_panel(hud,u-.089f,-.77f,.178f,.222f,.024f,aspect,selected?honey:parchment);
@@ -1236,17 +1269,23 @@ void Renderer::draw_editor(const AppState& state, const Camera& camera, int widt
   }
   rounded_panel(hud,-.95f,-.94f,1.9f,.13f,.04f,aspect,pine);
 #ifdef _WIN32
-  sign_text(hud,title_glyphs_,U"X 地块库   Q/E 旋转   1-7 切换   ENTER 放置   Y 网格   ESC 返回",
+  sign_text(hud,title_glyphs_,e.panel==BuildPanel::Move?U"IJKL 移格   Q/E 旋转   ENTER 放下   ESC 取消":
+            e.panel==BuildPanel::Replace?U"Q/E 旋转   ENTER 确认替换   ESC 取消":
+            occupied?U"ENTER 拿起    Q/E 旋转    Y 操作    X 地块库    ESC 返回":
+            U"X 地块库   Q/E 旋转   1-7 切换   ENTER 放置   Y 工具   ESC 返回",
             0,-.872f,.00305f,aspect,parchment);
 #else
-  sign_text(hud,title_glyphs_,U"X 地块库   L/R 旋转   L2/R2 切换   A 放置   Y 网格   B 返回",
+  sign_text(hud,title_glyphs_,e.panel==BuildPanel::Move?U"右摇杆移格    L/R 旋转    A 放下    B 取消":
+            e.panel==BuildPanel::Replace?U"L/R 旋转    A 确认替换    B 取消":
+            occupied?U"A 拿起    L/R 旋转    Y 操作    X 地块库    B 返回":
+            U"X 地块库   L/R 旋转   L2/R2 切换   A 放置   Y 工具   B 返回",
             0,-.872f,.0031f,aspect,parchment);
 #endif
   upload(hud_gpu_,hud);
   draw_mesh(hud_gpu_,false);
   gl_.clear(GL_DEPTH_BUFFER_BIT);
   gl_.enable(GL_DEPTH_TEST);
-  for (int i=0;i<7;++i) thumbnail(e.slots[i],(i-3)*.192f,-.646f,.11f,width,height);
+  if (!e.staging()) for (int i=0;i<7;++i) thumbnail(e.slots[i],(i-3)*.192f,-.646f,.11f,width,height);
   gl_.viewport(0,0,width,height);
 }
 
