@@ -101,9 +101,9 @@ int main() {
   const auto field = scene.advance(1,1.2f);
   assert(scene.direction()==-1 && std::abs(scene.lift(1)-1)<.001f);
   assert(field.duck[1] < .01f && field.camera.distance > window.camera.distance);
-  const auto farewell = scene.advance(3,.35f);
+  const auto farewell = scene.advance(4,.35f);
   assert(farewell.camera.distance == field.camera.distance && farewell.facing != field.facing);
-  const auto village = scene.advance(3,1.4f);
+  const auto village = scene.advance(4,1.4f);
   assert(village.camera.distance > field.camera.distance && scene.progress()==1);
   // Keep the top of the duck on screen throughout the lawn-to-roof jump.
   scene.advance(1,1.5f);
@@ -204,13 +204,28 @@ int main() {
   state.apply(Action::Back);
   state.apply(Action::Right);
   state.apply(Action::Confirm);
+  assert(state.screen == Screen::Collection);
+  state.move_collection(0,1);
+  assert(state.collection_selection==6);
+  state.move_collection(1,0);
+  assert(state.collection_selection==7);
+  state.move_collection(0,-1);
+  assert(state.collection_selection==1);
+  state.move_collection(-1,0);
+  assert(state.collection_selection==0);
+  state.apply(Action::Confirm);
+  assert(state.screen == Screen::Collection);
+  state.apply(Action::Back);
+  assert(state.screen == Screen::Menu && state.selection == 3);
+  state.apply(Action::Right);
+  state.apply(Action::Confirm);
   assert(state.screen == Screen::Quit);
   state.apply(Action::Back);
   assert(state.screen == Screen::Quit);
 
   AppState wrap;
   wrap.apply(Action::Left);
-  assert(wrap.selection == 3);
+  assert(wrap.selection == 4);
   wrap.apply(Action::Right);
   assert(wrap.selection == 0);
 }

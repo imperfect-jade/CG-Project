@@ -115,10 +115,13 @@ class Renderer {
   std::vector<unsigned char> title_glyphs_;
   float backdrop_aspect_ = 0;
   GpuMesh backdrop_quad_;
-  GpuMesh menu_ground_, menu_sky_;
+  GpuMesh menu_ground_, menu_sky_, plinth_;
   MenuScene menu_, pause_signs_;
   void draw_menu(const AppState& state, const NormalFlow& flow, int width, int height,
                  float seconds, const BoardEntrance& entrance, const Music& music);
+  void draw_collection(int selected, const NormalFlow& flow, int width, int height);
+  std::array<GpuMesh, landmarks.size()> collection_tiles_{};
+  GLint silhouette_ = -1;
   void draw_sky(float opacity);
   void backdrop(int width, int height, float brightness);
   void music_panel(TerrainMesh& panel, const Music& music, int row, float aspect);

@@ -1,4 +1,11 @@
 #include "app_state.hpp"
+#include "game/landmarks.hpp"
+
+void AppState::move_collection(int horizontal, int vertical) {
+  const int count = static_cast<int>(landmarks.size());
+  if (horizontal) collection_selection ^= 1;
+  else collection_selection = (collection_selection - 2 * vertical + count) % count;
+}
 
 void AppState::apply(Action action) {
   if (screen == Screen::Quit) return;
@@ -18,11 +25,12 @@ void AppState::apply(Action action) {
     if (action == Action::Back) screen = Screen::Menu;
     return;
   }
-  if (action == Action::Left) selection = (selection + 3) % 4;
-  if (action == Action::Right) selection = (selection + 1) % 4;
+  if (action == Action::Left) selection = (selection + 4) % 5;
+  if (action == Action::Right) selection = (selection + 1) % 5;
   if (action == Action::Back) screen = Screen::Quit;
   if (action == Action::Confirm) {
     screen = selection == 0 ? Screen::Normal
-           : selection == 1 ? Screen::Creative : selection == 2 ? Screen::Settings : Screen::Quit;
+           : selection == 1 ? Screen::Creative : selection == 2 ? Screen::Settings
+           : selection == 3 ? Screen::Collection : Screen::Quit;
   }
 }

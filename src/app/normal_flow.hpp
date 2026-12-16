@@ -13,6 +13,7 @@ enum class NormalPage { Entry, SeedEntry, ConfirmNew, Playing, Paused, Finished 
 class NormalFlow {
  public:
   void open_profile(const std::filesystem::path& path);
+  const PlayerProfile& profile() const { return profile_; }
   bool profile_error() const { return profile_error_; }
   void advance_notice(float seconds);
   const LandmarkDefinition* notice() const;

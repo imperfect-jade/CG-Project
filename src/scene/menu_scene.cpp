@@ -8,6 +8,7 @@ constexpr MenuShot shots[] = {
     {{{.051f,.125f,.145f}, .26f,.355f}, .09f, {.088f,.098f,.170f}, -1.88f},
     {{{.125f,.048f,.352f},-.46f,1.03f}, .68f, {.205f,.002f,.500f}, -.96f},
     {{{-.027f,.380f,.014f},-1.18f,.495f},-.125f, {-.005f,.392f,.073f}, -2.07f},
+    {{{.012f,.110f,.220f}, .68f,1.32f}, .42f, {.380f,.002f,.400f}, -1.72f},
     {{{.000f,-.154f,.030f}, .14f,3.94f}, .67f, {.140f,.002f,.704f}, -1.22f},
 };
 constexpr float pi = 3.14159265f;
@@ -96,7 +97,7 @@ MenuShot MenuScene::advance(int selection, float seconds, MenuLayer layer, int i
   }
   if (selection != selection_) {
     start_ = current_;
-    direction_ = (selection_-selection+4)%4==1 ? -1 : 1;
+    direction_ = (selection_-selection+5)%5==1 ? -1 : 1;
     changed_ = true;
     previous_lift_ = lift_;
     selection_ = selection;
@@ -105,7 +106,7 @@ MenuShot MenuScene::advance(int selection, float seconds, MenuLayer layer, int i
   time_ += seconds;
   if (changed_) {
     const float press = ramp(time_,0,.22f);
-    for (int i=0;i<4;++i) {
+    for (int i=0;i<5;++i) {
       lift_[i]=mix(previous_lift_[i],i==selection ? 1.f : 0.f,press);
       if (i==selection) lift_[i]+=.18f*std::sin(pi*ramp(time_,.10f,.34f));
     }
@@ -115,8 +116,8 @@ MenuShot MenuScene::advance(int selection, float seconds, MenuLayer layer, int i
   if (valley && selection==0) end.duck={.067f,.085f,.173f};
   if (valley && selection==2) end.duck[1]=.371f;
   // Give the farewell a close-up before pulling back to the full village.
-  const float pause = selection == 3 ? .46f : 0;
-  const float duration = start_.camera.distance > 2 || selection == 3 ? 1.15f : .84f;
+  const float pause = selection == 4 ? .46f : 0;
+  const float duration = start_.camera.distance > 2 || selection == 4 ? 1.15f : .84f;
   progress_ = std::clamp((time_-pause)/duration,0.f,1.f);
   const float t = ease(progress_);
   auto& cam = current_.camera;
@@ -139,7 +140,7 @@ MenuShot MenuScene::advance(int selection, float seconds, MenuLayer layer, int i
     // Tilt with the jump so the duck stays in frame above the eaves.
     cam.target[1] = mix(cam.target[1],current_.duck[1],.69f*arc);
     cam.target[2] = mix(cam.target[2],current_.duck[2],.39f*arc);
-  } else if (selection == 1 || selection == 3) {
+  } else if (selection == 1 || selection == 4) {
     const float hop = std::min(1.f,u*2);
     current_.duck[1] = mix(start_.duck[1],end.duck[1],hop) +
         .045f*std::sin(pi*hop) + .014f*std::abs(std::sin(5*pi*u));
@@ -147,7 +148,7 @@ MenuShot MenuScene::advance(int selection, float seconds, MenuLayer layer, int i
     current_.duck[1] += .038f*std::sin(pi*u);
   }
   current_.facing = mix(start_.facing,end.facing,u);
-  if (selection==3) {
+  if (selection==4) {
     const float turn=ease(std::min(1.f,time_/.34f));
     const float look=from.azimuth-pi/2;
     current_.facing = mix(mix(start_.facing,look,turn),end.facing,u);

@@ -58,7 +58,7 @@
 | 旅行者营地 | 0 | 0 | 180° |
 | 熊的栖息地 | −0.144 | 0.092 | −120° |
 
-普通块调用 `decoration_pose(tile)`。地标块由玩法提供稳定的槽位 ID，例如 `decoration_pose(tile, "landmark.town_hall")` 或 `decoration_pose(tile, "landmark.watermill")`，直接使用返回的布景键和旋转。水磨坊由实际河口选择三种布景，调用方无需拼后缀。地标身份、解锁和任务气泡已接入 Normal。收藏页待界面阶段实现。
+普通块调用 `decoration_pose(tile)`。地标块由玩法提供稳定的槽位 ID，例如 `decoration_pose(tile, "landmark.town_hall")` 或 `decoration_pose(tile, "landmark.watermill")`，直接使用返回的布景键和旋转。水磨坊由实际河口选择三种布景，调用方无需拼后缀。地标身份、解锁和任务气泡已接入 Normal。收藏图鉴沿用同一布景，锁定时将装饰绘制成剪影并隐藏地表纹理。
 
 ## 五、联合验收
 

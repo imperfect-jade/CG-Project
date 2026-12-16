@@ -336,6 +336,7 @@ bool Renderer::init(const Mesh& mesh, const std::string& asset_dir, std::string&
   terrain_rotation_ = gl_.get_uniform(terrain_program_, "u_rotation");
   terrain_tint_ = gl_.get_uniform(terrain_program_, "u_tint");
   terrain_textured_ = gl_.get_uniform(terrain_program_, "u_textured");
+  silhouette_ = gl_.get_uniform(terrain_program_, "u_silhouette");
   terrain_unlit_ = gl_.get_uniform(terrain_program_, "u_unlit");
   diffuse_ = gl_.get_uniform(terrain_program_, "u_diffuse");
   specular_ = gl_.get_uniform(terrain_program_, "u_specular");
@@ -677,7 +678,8 @@ void falling_leaves(TerrainMesh& mesh, const MenuScene& scene, float aspect) {
 
 void sign_text(TerrainMesh& mesh, const std::vector<unsigned char>& font,
                std::u32string_view label, float x, float y, float px, float aspect, Color color) {
-  x-=9.f*px*label.size();
+  auto advance=[](char32_t c){ return c<128 ? 10.f : 18.f; };
+  for (char32_t ch:label) x-=.5f*px*advance(ch);
   for (char32_t ch : label) {
     const auto* glyph=font.data()+32*ch;
     for (int r=0;r<16;++r) {
@@ -685,14 +687,14 @@ void sign_text(TerrainMesh& mesh, const std::vector<unsigned char>& font,
         if (glyph[r*2+c/8] & (128>>(c%8)))
           append_box(mesh,x+c*px,y+(6-r)*px*aspect,px,px*aspect,color);
     }
-    x+=18*px;
+    x+=advance(ch)*px;
   }
 }
 
 void paper_tab(TerrainMesh& panel, int i, float lift, bool active, float aspect,
                const std::vector<unsigned char>& font) {
-  constexpr std::u32string_view labels[] = {U"普通模式",U"创造模式",U"设置",U"退出"};
-  const float x=(i-1.5f)*.47f, y=-.809f;
+  constexpr std::u32string_view labels[] = {U"普通模式",U"创造模式",U"设置",U"收藏图鉴",U"退出"};
+  const float x=(i-2.f)*.382f, y=-.809f;
   const float sign=i%2 ? -1.f : 1.f;
   const float angle=sign*(.013f+.032f*lift);
   const float c=std::cos(angle),s=std::sin(angle);
@@ -700,8 +702,8 @@ void paper_tab(TerrainMesh& panel, int i, float lift, bool active, float aspect,
   const Color stock{1,.965f,.86f};
   const Color paper=active ? ink : stock;
   const Color print=active ? stock : pine;
-  rounded_panel(panel,x-.208f,y-.104f,.416f,.18f,.039f,aspect,{.39f,.32f,.22f});
-  rounded_panel(panel,x-.21f,y-.094f,.42f,.18f,.038f,aspect,{1,.86f,.55f});
+  rounded_panel(panel,x-.171f,y-.104f,.342f,.18f,.039f,aspect,{.39f,.32f,.22f});
+  rounded_panel(panel,x-.172f,y-.094f,.344f,.18f,.038f,aspect,{1,.86f,.55f});
   const auto start=panel.vertices.size();
   rounded_panel(panel,-.21f,-.09f,.42f,.18f,.035f,aspect,paper);
   // Small fibres stay fixed to the sheet when it moves.
@@ -717,7 +719,7 @@ void paper_tab(TerrainMesh& panel, int i, float lift, bool active, float aspect,
     auto& vertex=panel.vertices[j];
     auto& p=vertex.position;
     const float curl=std::max(0.f,(sign*p[0]-.13f)/.08f);
-    const float u=p[0]*scale, v=p[1]*scale;
+    const float u=p[0]*scale*.82f, v=p[1]*scale;
     p[0]=x+c*u-s*v/aspect;
     p[1]=y+.013f+.028f*lift+s*u*aspect+c*v+lift*curl*curl*.022f;
     for (float& channel : vertex.color) channel*=1-.1f*lift*curl;
@@ -856,6 +858,97 @@ void hang_signs(TerrainMesh& mesh, const std::vector<unsigned char>& font,
 }
 }
 
+void Renderer::draw_collection(int selected, const NormalFlow& flow, int width, int height) {
+  struct Caption { const char32_t* clue; const char32_t* before; const char32_t* after; };
+  static constexpr Caption captions[] = {
+    {U"让相邻的村落汇成一座城",U"单局连通聚落",U"块"},
+    {U"让一片树林长成森林",U"单局连通林地",U"块"},
+    {U"让湖水延伸到远方",U"单局连通水域",U"块"},
+    {U"让更多河段流入同一水系",U"单局同一水系含河流",U"块"},
+    {U"在一局中多次完美拼接",U"单局完美拼接",U"次"},
+    {U"完成更多的数量任务",U"累计完成数量任务",U"个"},
+    {U"在旅途中不断铺设地块",U"累计放置地块",U"块"},
+    {U"沿途多种下几片树林",U"累计放置含林地地块",U"块"}
+  };
+  static_assert(std::size(captions)==landmarks.size());
+  const auto& unlocked=flow.profile().unlocked;
+  const float aspect=float(width)/height;
+  constexpr Color paper{1,.97f,.87f}, sage{.82f,.87f,.77f}, gold{1,.73f,.27f};
+  constexpr float detail=.343f;
+  auto column=[](int i){ return -.727f+.334f*(i%2); };
+  auto row=[](int i){ return .445f-.326f*(i/2); };
+  TerrainMesh page;
+  auto label=[&](std::u32string_view s,float x,float y,float px,Color c) {
+    sign_text(page,title_glyphs_,s,x,y,px,aspect,c);
+  };
+  rounded_panel(page,-.943f,-.889f,1.886f,1.77f,.082f,aspect,pine);
+  rounded_panel(page,-.943f,-.864f,1.886f,1.75f,.082f,aspect,parchment);
+  rounded_panel(page,-.903f,.661f,1.806f,.183f,.052f,aspect,ink);
+  label(U"收藏图鉴",-.667f,.762f,.0053f,paper);
+  label(U"已收藏",.503f,.76f,.0041f,parchment);
+  append_text(page,std::to_string(unlocked.count())+"/"+std::to_string(landmarks.size()),.66f,.723f,.008f,gold);
+  for (int i=0;i<int(landmarks.size());++i) {
+    const float x=column(i),y=row(i);
+    if (selected==i) rounded_panel(page,x-.16f,y-.158f,.32f,.316f,.046f,aspect,ink);
+    rounded_panel(page,x-.149f,y-.143f,.298f,.286f,.037f,aspect,
+                  selected==i ? gold : unlocked[i] ? paper : sage);
+  }
+  rounded_panel(page,-.214f,-.674f,1.114f,1.283f,.053f,aspect,paper);
+  const bool open=unlocked[selected];
+  const auto& item=landmarks[selected];
+  const auto& caption=captions[selected];
+  rounded_panel(page,detail-.167f,.437f,.334f,.123f,.062f,aspect,open?ink:sage);
+  label(open?U"已解锁":U"未解锁",detail,.505f,.0039f,open?paper:ink);
+  label(open?item.name:U"神秘地标",detail,-.356f,.0058f,ink);
+  std::u32string description=caption.clue;
+  if (open) {
+    description=caption.before;
+    for (char digit:std::to_string(item.target)) description+=digit;
+    description+=caption.after;
+  }
+  label(description,detail,-.541f,.00415f,ink);
+  if (flow.profile_error()) label(U"成就档案异常",-.56f,-.761f,.0038f,ink);
+#ifdef _WIN32
+  label(U"方向键选择    ESC 返回",detail,-.76f,.00345f,pine);
+#else
+  label(U"方向键选择    B 返回",detail,-.76f,.00345f,pine);
+#endif
+  upload(hud_gpu_,page);
+  draw_mesh(hud_gpu_,false);
+
+  gl_.clear(GL_DEPTH_BUFFER_BIT);
+  gl_.enable(GL_DEPTH_TEST);
+  gl_.uniform1(terrain_unlit_,0);
+  const Camera camera{{0,.23f,0},.32f,3.2f};
+  const Matrix projection={2.55f,0,0,0, 0,2.55f,0,0, 0,0,-1.002f,-1, 0,0,-.2002f,0};
+  const auto view=camera.view_matrix(.43f);
+  const auto mvp=multiply(projection,view);
+  gl_.uniform_matrix(terrain_mvp_,1,GL_FALSE,mvp.data());
+  gl_.uniform3(eye_,view[2]*camera.distance,.23f+view[6]*camera.distance,view[10]*camera.distance);
+  auto model=[&](int i,float x,float y,float size) {
+    const Tile tile{landmarks[i].tile.edges,base_template_count+i};
+    // All locked models share a plain plinth, hiding even the shoreline pattern.
+    auto& mesh=unlocked[i]?collection_tiles_[i]:plinth_;
+    if (!mesh.vertex) {
+      const Tile grass{tile_templates[0].edges,0};
+      upload(mesh,make_textured_tile(unlocked[i]?tile:grass,1.f,.28f));
+    }
+    const int side=int(height*size);
+    gl_.viewport(int((1+x)*width-side)/2,int((1+y)*height-side)/2,side,side);
+    gl_.uniform1(terrain_rotation_,0);
+    gl_.uniform1(silhouette_,unlocked[i]?0.f:1.f);
+    if (unlocked[i]) gl_.uniform3(terrain_tint_,1,1,1);
+    else gl_.uniform3(terrain_tint_,.48f,.59f,.53f);
+    draw_mesh(mesh,unlocked[i]);
+    if (!unlocked[i]) gl_.uniform3(terrain_tint_,.18f,.31f,.29f);
+    draw_decorations(tile);
+  };
+  for (int i=0;i<int(landmarks.size());++i) model(i,column(i),row(i),.175f);
+  model(selected,detail,.079f,.45f);
+  gl_.uniform1(silhouette_,0);
+  gl_.viewport(0,0,width,height);
+}
+
 void Renderer::draw_menu(const AppState& state, const NormalFlow& flow, int width, int height,
                          float seconds, const BoardEntrance& entrance, const Music& music) {
   const int selection=state.selection;
@@ -916,11 +1009,15 @@ void Renderer::draw_menu(const AppState& state, const NormalFlow& flow, int widt
   gl_.uniform3(terrain_offset_,0,0,0);
   gl_.uniform_matrix(terrain_mvp_,1,GL_FALSE,identity.data());
   TerrainMesh panel;
+  if (state.screen==Screen::Collection) {
+    draw_collection(state.collection_selection,flow,width,height);
+    return;
+  }
   falling_leaves(panel,menu_,aspect);
   rounded_panel(panel,-.936f,.772f,.48f,.14f,.04f,aspect,pine);
   if (layer==MenuLayer::Main) {
     append_text(panel,"HEXHAVEN",-.884f,.811f,.008f,parchment);
-    for (int i=0;i<4;++i) paper_tab(panel,i,menu_.lift(i),i==selection,aspect,title_glyphs_);
+    for (int i=0;i<5;++i) paper_tab(panel,i,menu_.lift(i),i==selection,aspect,title_glyphs_);
   } else {
     sign_text(panel,title_glyphs_,layer==MenuLayer::Roof?U"游戏设置":U"普通模式",
               -.694f,.842f,.0044f,aspect,parchment);
@@ -1001,8 +1098,9 @@ void Renderer::shutdown() {
   for (auto& gpu : board_batches_) release(gpu);
   board_batches_.clear();
   board_batch_count_ = 0;
+  for (auto& tile : collection_tiles_) release(tile);
   for (GpuMesh* gpu : {&current_gpu_, &next_gpu_, &marker_gpu_,
-                       &hud_gpu_, &award_gpu_, &backdrop_quad_, &menu_ground_, &menu_sky_}) release(*gpu);
+                       &hud_gpu_, &award_gpu_, &backdrop_quad_, &menu_ground_, &menu_sky_, &plinth_}) release(*gpu);
   if (textures_[0]) gl_.delete_textures(textures_.size(), textures_.data());
   textures_ = {};
   if (terrain_program_) gl_.delete_program(terrain_program_);

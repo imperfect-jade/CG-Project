@@ -33,7 +33,7 @@ class MenuScene {
   int direction() const { return direction_; }
  private:
   MenuShot start_, current_;
-  std::array<float,4> lift_{1,0,0,0}, previous_lift_{};
+  std::array<float,5> lift_{1}, previous_lift_{};
   int direction_ = 1;
   bool changed_ = false;
   int selection_ = 0;

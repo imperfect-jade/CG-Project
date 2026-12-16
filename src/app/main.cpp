@@ -147,6 +147,10 @@ int main(int argc, char** argv) {
     }
   };
   auto direction_key = [&](int horizontal, int vertical) {
+    if (state.screen == Screen::Collection) {
+      state.move_collection(horizontal,vertical);
+      return;
+    }
     if (state.screen == Screen::Music) {
       const int rows = music.count()+2;
       state.music_row = (state.music_row + (horizontal ? horizontal : -vertical) + rows) % rows;
@@ -190,6 +194,7 @@ int main(int argc, char** argv) {
     const int previous_selection=state.selection;
     const auto previous_screen=state.screen;
     const auto previous_page=flow.page();
+    const int previous_collection=state.collection_selection;
     const int previous_item=state.settings_selection;
     const int previous_entry=flow.entry_selection();
     const int previous_pause=flow.pause_selection();
@@ -260,10 +265,10 @@ int main(int argc, char** argv) {
         state.apply(Action::Right);
       }
     }
-    if (state.selection!=previous_selection || state.settings_selection!=previous_item ||
+    if (state.collection_selection!=previous_collection || state.selection!=previous_selection || state.settings_selection!=previous_item ||
         (state.screen==Screen::Normal && flow.page()==NormalPage::Paused &&
          (previous_page!=flow.page() || previous_pause!=flow.pause_selection())) ||
-        (previous_screen!=state.screen && (state.screen==Screen::Settings || state.screen==Screen::Menu)) ||
+        (previous_screen!=state.screen && (state.screen==Screen::Settings || state.screen==Screen::Collection || state.screen==Screen::Menu)) ||
         (state.screen==Screen::Normal && flow.choosing_game() &&
          (previous_screen!=state.screen || flow.page()!=previous_page ||
           flow.entry_selection()!=previous_entry || flow.seed_digit_index()!=previous_digit)))
