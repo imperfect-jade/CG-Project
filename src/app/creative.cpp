@@ -85,7 +85,10 @@ void Creative::select(int id) {
     const auto found=std::find(slots.begin(),slots.end(),id);
     if (found!=slots.end()) slot=int(found-slots.begin());
   }
-  if (id!=brush.template_index) brush=Tile{tile_definition(id).edges,id};
+  if (id!=brush.template_index) {
+    brush=Tile{tile_definition(id).edges,id};
+    snap_valid=false;
+  }
 }
 
 void Creative::select_slot(int index) {
@@ -108,6 +111,37 @@ std::size_t Creative::tile_index(HexCoord coord) const {
 const PlacedTile* Creative::tile_at(HexCoord coord) const {
   const auto index=tile_index(coord);
   return index<board.size() ? &board[index] : nullptr;
+}
+
+std::vector<PlacedTile> Creative::adjacency_board() const {
+  auto pieces=board;
+  if (staging() && source_index<pieces.size()) pieces.erase(pieces.begin()+source_index);
+  return pieces;
+}
+
+void Creative::sync_candidate() const {
+  if (!river_snap) return;
+  const bool pending_candidate=staging();
+  const Tile& candidate=pending_candidate?pending:brush;
+  if (!candidate.is_river()) return;
+  if (snap_valid && snap_for_pending==pending_candidate && snap_cursor==cursor &&
+      snap_revision==revision && snap_template==candidate.template_index &&
+      snap_rotation==candidate.rotation)
+    return;
+  snapped_preview=candidate;
+  orient_river(snapped_preview,adjacency_board(),cursor,0);
+  snap_cursor=cursor;
+  snap_revision=revision;
+  snap_template=candidate.template_index;
+  snap_rotation=candidate.rotation;
+  snap_for_pending=pending_candidate;
+  snap_valid=true;
+}
+
+const Tile& Creative::preview() const {
+  sync_candidate();
+  if (river_snap && (staging()?pending:brush).is_river()) return snapped_preview;
+  return staging()?pending:brush;
 }
 
 const Tile* Creative::placed_at_cursor() const {
@@ -274,7 +308,7 @@ void Creative::delete_tile(std::size_t index) {
 void Creative::apply_replace(bool preserve) {
   if (source_index>=board.size()) return;
   const auto old=board[source_index];
-  const PlacedTile after{cursor,pending};
+  const PlacedTile after{cursor,preview()};
   Edit edit;
   edit.tiles.push_back({source_index,old,after});
   const auto bound=bound_object_indices(old.coord);
@@ -297,13 +331,39 @@ void Creative::apply_replace(bool preserve) {
 
 void Creative::rotate(int step) {
   if (browsing()) change_category(-step);
-  else if (staging()) pending.rotation=(pending.rotation+step+6)%6;
-  else if (panel==BuildPanel::Map) {
+  else if (staging()) {
+    if (river_snap && pending.is_river()) {
+      sync_candidate();
+      orient_river(snapped_preview,adjacency_board(),cursor,step);
+      pending.rotation=snapped_preview.rotation;
+      snap_rotation=pending.rotation;
+      snap_cursor=cursor;
+      snap_revision=revision;
+      snap_template=pending.template_index;
+      snap_for_pending=true;
+      snap_valid=true;
+    } else pending.rotation=(pending.rotation+step+6)%6;
+  } else if (panel==BuildPanel::Map) {
     const auto index=cursor_index();
-    if (index==board.size()) brush.rotation=(brush.rotation+step+6)%6;
-    else {
+    if (index==board.size()) {
+      if (river_snap && brush.is_river()) {
+        sync_candidate();
+        orient_river(snapped_preview,board,cursor,step);
+        brush.rotation=snapped_preview.rotation;
+        snap_rotation=brush.rotation;
+        snap_cursor=cursor;
+        snap_revision=revision;
+        snap_template=brush.template_index;
+        snap_for_pending=false;
+        snap_valid=true;
+      } else brush.rotation=(brush.rotation+step+6)%6;
+    } else {
       auto piece=board[index];
-      piece.tile.rotation=(piece.tile.rotation+step+6)%6;
+      if (river_snap && piece.tile.is_river()) {
+        auto pieces=board;
+        pieces.erase(pieces.begin()+index);
+        orient_river(piece.tile,pieces,piece.coord,step);
+      } else piece.tile.rotation=(piece.tile.rotation+step+6)%6;
       update_tile(index,piece);
     }
   }
@@ -312,7 +372,7 @@ void Creative::rotate(int step) {
 bool Creative::place() {
   if (panel!=BuildPanel::Map || placed_at_cursor() || !available(brush.template_index,unlocked)) return false;
   Edit edit;
-  const PlacedTile placed{cursor,brush};
+  const PlacedTile placed{cursor,preview()};
   edit.tiles.push_back({board.size(),std::nullopt,placed});
   add_default_objects(edit,placed.tile,placed.coord,objects.size());
   commit(std::move(edit));
@@ -342,6 +402,7 @@ void Creative::use_tool() {
     case BuildTool::Copy:
       select(placed_at_cursor()->template_index);
       brush=*placed_at_cursor();
+      snap_valid=false;
       break;
     case BuildTool::Replace:
       source_index=cursor_index();
@@ -361,7 +422,7 @@ void Creative::use_tool() {
     case BuildTool::Undo: undo(); break;
     case BuildTool::Redo: redo(); break;
     case BuildTool::Grid: show_grid=!show_grid; break;
-    case BuildTool::RiverSnap: river_snap=!river_snap; break;
+    case BuildTool::RiverSnap: river_snap=!river_snap; snap_valid=false; ++revision; break;
     case BuildTool::Fit: fit_requested=true; break;
   }
 }
@@ -387,7 +448,7 @@ void Creative::confirm() {
       return;
     }
     const auto before=board[source_index];
-    const PlacedTile after{cursor,pending};
+    const PlacedTile after{cursor,preview()};
     if (panel==BuildPanel::Replace) {
       apply_replace(false);
       panel=BuildPanel::Map;
@@ -412,12 +473,14 @@ void Creative::confirm() {
     if (source_index==board.size()) place();
     else {
       pending=board[source_index].tile;
+      snap_valid=false;
       panel=BuildPanel::Move;
       ++revision;
     }
   } else if (panel==BuildPanel::ReplaceLibrary && !choices.empty()) {
     const int id=choices[focus];
     pending=Tile{tile_definition(id).edges,id,board[source_index].tile.rotation};
+    snap_valid=false;
     panel=BuildPanel::Replace;
     ++revision;
   } else if (!choices.empty() && (panel==BuildPanel::Library || panel==BuildPanel::Assign)) {

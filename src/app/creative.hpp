@@ -42,7 +42,7 @@ struct Creative {
   bool browsing() const { return panel==BuildPanel::Library || panel==BuildPanel::ReplaceLibrary; }
   bool staging() const { return panel==BuildPanel::Move || panel==BuildPanel::Replace || panel==BuildPanel::ReplaceChoice; }
   bool can_move_cursor() const { return panel==BuildPanel::Map || panel==BuildPanel::Move; }
-  const Tile& preview() const { return staging()?pending:brush; }
+  const Tile& preview() const;
   std::vector<PlacedTile> preview_board() const;
   BuildTool tool = BuildTool::Copy;
   BuildTool first_tool() const { return placed_at_cursor()?BuildTool::Copy:BuildTool::Undo; }
@@ -115,6 +115,15 @@ struct Creative {
   bool delete_needs_confirmation(std::size_t index) const;
   void apply_replace(bool preserve);
   void add_default_objects(Edit& edit, const Tile& tile, HexCoord coord, std::size_t first_index);
+  std::vector<PlacedTile> adjacency_board() const;
+  void sync_candidate() const;
+  mutable Tile snapped_preview;
+  mutable HexCoord snap_cursor{};
+  mutable unsigned snap_revision = 0;
+  mutable int snap_template = -1;
+  mutable int snap_rotation = 0;
+  mutable bool snap_valid = false;
+  mutable bool snap_for_pending = false;
   std::vector<std::size_t> bound_object_indices(HexCoord coord) const;
   void use_tool();
   void sanitize_selection();
