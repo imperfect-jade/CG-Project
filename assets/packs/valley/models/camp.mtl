@@ -1,0 +1,59 @@
+newmtl pigment_dc722c
+Kd 0.86275 0.44706 0.17255
+
+newmtl pigment_f7a744
+Kd 0.96863 0.65490 0.26667
+
+newmtl pigment_ffbc56
+Kd 1.00000 0.73725 0.33725
+
+newmtl pigment_72422b
+Kd 0.44706 0.25882 0.16863
+
+newmtl pigment_ffe6b5
+Kd 1.00000 0.90196 0.70980
+
+newmtl pigment_51372c
+Kd 0.31765 0.21569 0.17255
+
+newmtl pigment_c3663c
+Kd 0.76471 0.40000 0.23529
+
+newmtl pigment_24665d
+Kd 0.14118 0.40000 0.36471
+
+newmtl pigment_489687
+Kd 0.28235 0.58824 0.52941
+
+newmtl pigment_61afa0
+Kd 0.38039 0.68627 0.62745
+
+newmtl pigment_978574
+Kd 0.59216 0.52157 0.45490
+
+newmtl pigment_73675f
+Kd 0.45098 0.40392 0.37255
+
+newmtl pigment_b5a590
+Kd 0.70980 0.64706 0.56471
+
+newmtl pigment_dac4a3
+Kd 0.85490 0.76863 0.63922
+
+newmtl pigment_ff4e19
+Kd 1.00000 0.30588 0.09804
+
+newmtl pigment_ff9518
+Kd 1.00000 0.58431 0.09412
+
+newmtl pigment_ffcf32
+Kd 1.00000 0.81176 0.19608
+
+newmtl pigment_fff277
+Kd 1.00000 0.94902 0.46667
+
+newmtl pigment_edbd79
+Kd 0.92941 0.74118 0.47451
+
+newmtl pigment_bf8046
+Kd 0.74902 0.50196 0.27451

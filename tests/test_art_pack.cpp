@@ -60,7 +60,7 @@ int main(int argc, char** argv) {
   assert(catalog[1].id=="cozy" && catalog[2].id=="orchard");
   for (const auto& pack : catalog) {
     assert(pack.error.empty() && !pack.name.empty());
-    assert(pack.models.size()==(pack.id=="valley" ? 17 : 14) && !pack.board_background.empty());
+    assert(pack.models.size()==(pack.id=="valley" ? 23 : 14) && !pack.board_background.empty());
     assert(pack.bank_texture.filename() == "bank.png");
     for (const auto* slot : {"shore.lilies", "shore.sedge", "shore.pebbles"})
       assert(pack.models.count(slot));
@@ -79,14 +79,52 @@ int main(int argc, char** argv) {
   const Tile village{tile_templates[3].edges,3};
   assert(decoration_pose(village).key=="VVVVVV");
   assert(decoration_pose(village,"landmark.town_hall").key=="landmark.town_hall");
+  for (const auto& item : std::map<std::string,std::string>{
+         {"treehouse","FFFFFF"}, {"lighthouse","WWWWGG"}, {"castle","FFVVVG"},
+         {"church","VVVVGG"}, {"camp","FFGGGG"}, {"bear_den","FFFFGG"}}) {
+    const auto key = "landmark."+item.first;
+    assert(defaults.models.count(key));
+    Tile tile;
+    for (int i=0; i<6; ++i) tile.edges[i]=item.second[i];
+    for (int turn=0; turn<6; ++turn) {
+      tile.rotation = turn;
+      const auto pose = decoration_pose(tile,key);
+      assert(pose.key==key && pose.rotation==turn && valley.tiles.count(key));
+    }
+  }
+  const auto beacon = read_obj_model(defaults.models.at("landmark.lighthouse"),defaults.directory);
+  const auto& tower = valley.tiles.at("landmark.lighthouse");
+  assert(!beacon.empty() && tower.size()>=beacon.size());
+  // Keep the stone sill dry with any combination of lake or river neighbours.
+  const Tile headland{tile_templates[13].edges,13};
+  for (int mask=0; mask<16; ++mask) {
+    PlacementScore contacts;
+    for (int i=0; i<4; ++i) {
+      contacts.edges[i]=1;
+      contacts.lake_mouths[i]=(mask & (1<<i))!=0;
+    }
+    const auto surface = make_textured_tile(headland,1,.28f,contacts);
+    int base = 0;
+    for (size_t i=0; i<beacon.size(); ++i) {
+      const auto* p = tower[i].position;
+      if (p[1]==.14f) {
+        assert(covers(surface,0,p[0],p[2]));
+        ++base;
+      }
+    }
+    assert(base);
+  }
   const auto bare = read_art_pack(packs.parent_path().parent_path()/"tests"/"fixtures"/"test_placeholder");
   assert(bare.error.empty() && bare.models.empty() && bare.bank_texture.empty());
   const auto fallback = build_decorations(layout,bare,defaults);
   for (const auto* set : {&valley,&autumn,&spring,&fallback}) {
-    assert(set->tiles.size()==tile_templates.size()+2+4);
-    for (const auto* key : {"landmark.town_hall", "landmark.watermill.GGRGGR",
+    assert(set->tiles.size()==tile_templates.size()+2+10);
+    for (const auto* key : {"landmark.town_hall", "landmark.treehouse", "landmark.lighthouse",
+                            "landmark.castle", "landmark.church", "landmark.camp",
+                            "landmark.bear_den", "landmark.watermill.GGRGGR",
                             "landmark.watermill.GGRGRG", "landmark.watermill.GGRRGG"}) {
       const auto& mesh = set->tiles.at(key);
+      if (set==&fallback) assert(mesh.size()==valley.tiles.at(key).size());
       assert(!mesh.empty() && mesh.size()%3==0);
       for (const auto& v : mesh) {
         const auto* p = v.position;

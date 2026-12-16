@@ -58,7 +58,13 @@
     "shore.pebbles": "models/pebbles.obj",
     "landmark.town_hall": "models/town_hall.obj",
     "landmark.watermill": "models/watermill.obj",
-    "landmark.waterwheel": "models/waterwheel.obj"
+    "landmark.waterwheel": "models/waterwheel.obj",
+    "landmark.treehouse": "models/treehouse.obj",
+    "landmark.lighthouse": "models/lighthouse.obj",
+    "landmark.castle": "models/castle.obj",
+    "landmark.church": "models/church.obj",
+    "landmark.camp": "models/camp.obj",
+    "landmark.bear_den": "models/bear_den.obj"
   },
   "ui": {
     "terrain.G": "ui/terrain.G.png",

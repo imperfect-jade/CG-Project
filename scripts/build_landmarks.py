@@ -1,7 +1,7 @@
 """Warm Valley landmark geometry. Distances are in tile circumradii, Y up."""
 import json
 import random
-from math import cos, sin, pi, tau, sqrt
+from math import cos, sin, pi, tau
 
 from build_valley import PACK, cluster, roof
 from generate_cozy_sample import Mesh, arch, soft_volume, rounded_form
@@ -187,7 +187,273 @@ def wheel():
     return m
 
 
-MODELS = {'town_hall':town_hall, 'watermill':mill, 'waterwheel':wheel}
+
+ROCK = ['#73675f','#978574','#b5a590','#dac4a3']
+MOSS = ['#56603a','#78863f','#94a34c','#bcc568']
+MAPLE = ['#ad4121','#d95b23','#f7852b','#ffb44b']
+
+
+def treehouse():
+    m=Mesh()
+    rng=random.Random(55)
+    ring(m,-.05,-.05,[(0,.183),(.08,.133),(.265,.092),(.44,.123)],OAK,9)
+    for i in range(7):
+        a=i*tau/7
+        rounded_form(m,(-.05+.117*cos(a),.039,-.05+.117*sin(a)),(.16,.047,.042),
+                     '#865133',tilt=-.25,yaw=a,sides=6)
+    # Forks hug the outside of the deck, with most of the canopy behind it.
+    for x,z,h in [(-.334,-.126,.633),(.242,-.279,.58),(-.105,-.304,.745)]:
+        limb=Mesh()
+        limb.lathe(0,0,[(.124,.068,-.05,-.05),(.316,.061,x*.83,z*.83),
+                        (h,.051,x,z)],8,8,[OAK,'#995f34'],irregular=.05)
+        turned(m,limb,0,0,0)
+        for i in range(11):
+            a=i*2.4
+            r=.127 if i<6 else .071
+            cx,cz=x+cos(a)*r,z+sin(a)*r
+            cy=h+.044*(i//3)+rng.uniform(-.032,.032)
+            tones=MAPLE if i<7 else ['#be6126','#ed8d22','#ffbd39','#ffdc5e']
+            cluster(m,cx,cy,cz,rng.uniform(.092,.127),.092,tones,rng)
+            cluster(m,cx+cos(a)*.089,cy+.009,cz+sin(a)*.089,.054,.051,tones,rng)
+    for i in range(10):
+        z=(i-4.5)*.06
+        m.block(.045,.314,z,.72-.042*max(abs(i-4.5)-2,0),.031,.058,
+                [PINE,'#db9f5a','#b47842'][i%3])
+    for x in (-.132,.217):
+        m.block(x,.277,0,.038,.039,.545,BEAM)
+    for x in (-.269,-.181,.097,.225,.349):
+        m.block(x,.34,.274,.018,.109,.018,OAK)
+    for x,w in [(-.225,.105),(.224,.267)]:
+        m.block(x,.431,.274,w,.02,.023,PINE)
+    for x in (-.154,.068):
+        box(m,x,.187,.367,.024,.426,.023,OAK,pitch=-.426)
+    for i in range(7):
+        m.block(-.043,.028+i*.048,.431-i*.022,.242,.016,.02,PINE)
+    m.block(.079,.345,-.032,.363,.192,.293,'#f1bd70')
+    for i in range(5):
+        m.block(.079,.357+i*.036,-.033,.365,.006,.301,'#ab5f2e')
+    for side in (-1,1):
+        z=-.032+side*.147
+        m.faces.append(([(.079-.181*side,.535,z),(.079+.181*side,.535,z),(.079,.663,z)],PINE))
+        for x in (-.094,.252):
+            m.block(x,.343,z,.026,.197,.029,OAK)
+        opening(m,.079+.182*side,.38,-.031,.09,.108,yaw=-side*pi/2)
+    opening(m,-.01,.346,.12,.095,.172,True)
+    opening(m,.157,.389,.12,.081,.097)
+    roof(m,.079,-.032,.214,.371,.533,.163,TEAL,5,6)
+    return m
+
+
+def lighthouse():
+    m=Mesh()
+    rng=random.Random(27)
+    # Low tide rocks around a raised stone sill.
+    for i in range(16):
+        a=tau*i/16
+        r=rng.uniform(.043,.091)
+        cluster(m,.192*cos(a),.018,.192*sin(a),r,r*.71,ROCK,rng)
+    ring(m,0,0,[(0,.199),(.049,.184),(.07,.181)],STONE)
+    for i in range(5):
+        ring(m,0,0,[(.068+.108*j,.149-.012*j) for j in (i,i+1)],
+             '#e44c30' if i%2 else '#fff1d3',16)
+    opening(m,0,.055,.142,.099,.155,True)
+    for i in range(4):
+        a=i*pi/2
+        opening(m,-.103*sin(a),.506,.103*cos(a),.046,.081,yaw=a)
+    for y,r,h,col in [(.603,.135,.026,BEAM),(.629,.151,.018,SLATE[2]),(.647,.085,.147,'#ffcf56'),
+                      (.794,.117,.016,OAK)]:
+        ring(m,0,0,[(y,r),(y+h,r)],col,16)
+    for i in range(12):
+        a=i*tau/12
+        x,z=cos(a),sin(a)
+        m.block(.137*x,.643,.137*z,.007,.078,.007,BEAM)
+        box(m,.133*x,.72,.133*z,.008,.01,.076,BEAM,yaw=a)
+        if i%2==0:
+            m.block(.084*x,.647,.084*z,.013,.152,.013,OAK)
+            box(m,.083*z,.755,-.083*x,.044,.016,.006,'#fff5ae',yaw=a)
+    ring(m,0,0,[(.81,.136),(.842,.109),(.89,.041),(.895,.006)],'#cf3f2a',16)
+    ring(m,0,0,[(.882,.015),(.937,.006)],GOLD,8)
+    return m
+
+
+def castle():
+    m=Mesh()
+    rng=random.Random(81)
+    soft_volume(m,0,0,[(0,.906,.85,.148),(.056,.823,.763,.131),(.099,.735,.676,.086)],STONE)
+    soft_volume(m,0,0,[(.088,.782,.71,.08),(.112,.742,.67,.08)],MOSS[2])
+    for i in range(18):
+        a=tau*i/18
+        cluster(m,.402*cos(a),.03,.363*sin(a),.067,.05,ROCK,rng)
+    for i in range(4):
+        side=Mesh()
+        side.block(0,.11,.241,.512,.146,.055,'#dfbb8d')
+        side.block(0,.234,.242,.518,.032,.064,CREAM)
+        for j in range(-3,4):
+            side.block(.067*j,.266,.24,.041,.043,.048,'#f0ce9e')
+        if i==0:
+            side.block(0,.111,.259,.206,.209,.098,CREAM)
+            opening(side,0,.111,.31,.128,.182,True)
+            for j in range(6):
+                side.block(0,.095-.019*j,.327+j*.034,.152,.02,.04,ROCK[2])
+        turned(m,side,0,0,0,i*pi/2)
+    for x,z,y,r in [(-.248,.236,.38,.083),(.248,.236,.38,.083),
+                    (-.248,-.232,.444,.088),(.248,-.232,.444,.088),(-.066,-.08,.644,.129)]:
+        ring(m,x,z,[(.103,r*1.11),(.172,r),(y-.067,r),(y-.043,r*1.15),(y,r*1.15)],'#ffe0ab')
+        ring(m,x,z,[(y-.069,r*1.05),(y-.055,r*1.12)],PINE)
+        for i in range(4):
+            a=i*pi/2
+            box(m,x+r*cos(a),y-.109,z+r*sin(a),.009,.053,.018,BEAM,yaw=a)
+        for i in range(4):
+            ring(m,x,z,[(y+i*r*.452,r*(1.37-.31*i)),(y+(i+1)*r*.452,r*(1.01-.31*i))],TEAL[i+1])
+        ring(m,x,z,[(y+1.74*r,.009),(y+1.84*r,.014),(y+1.94*r,.003)],GOLD,7)
+    m.block(.066,.11,-.007,.239,.327,.273,'#f3ce9b')
+    for x in (.014,.119):
+        opening(m,x,.312,.131,.05,.087)
+    hip(m,.066,-.007,.437,.301,.33,.128,.112,CLAY)
+    m.block(-.066,.875,-.08,.009,.143,.009,BEAM)
+    m.faces.append(([(-.066,1.014,-.08),(.102,.981,-.083),(-.066,.935,-.08)],'#d0361e'))
+    return m
+
+
+def church():
+    m=Mesh()
+    rng=random.Random(717)
+    m.block(0,0,0,.418,.043,.677,STONE)
+    m.block(0,.04,0,.36,.245,.638,'#fff0ca')
+    for side in (-1,1):
+        z=side*.319
+        m.faces.append(([(-.18*side,.281,z),(.18*side,.281,z),(0,.447,z)],CREAM))
+        for i in range(4):
+            t=-.234+i*.156
+            opening(m,side*.181,.08,t,.074,.153,yaw=-side*pi/2)
+            m.block(side*.184,.014,t-.074,.058,.241,.03,'#dfa66e')
+    roof(m,0,0,.223,.713,.285,.227,CLAY,7,10)
+    m.block(0,.013,.287,.211,.487,.195,CREAM)
+    opening(m,0,.014,.386,.116,.181,True)
+    for i in range(3):
+        m.block(0,.001,.404+i*.03,.163,.018-i*.005,.041,STONE)
+    # Radial rose window and paired belfry lights.
+    for r,z,c in [(.066,.386,OAK),(.056,.393,'#327977')]:
+        part=Mesh()
+        ring(part,0,0,[(0,r),(.009,r)],c)
+        turned(m,part,0,.309,z,pitch=pi/2)
+    for i in range(4):
+        box(m,0,.309,.403,.108,.008,.006,GOLD,roll=i*pi/4)
+    for y in (.426,.594):
+        m.block(0,y,.287,.249,.024,.227,PINE)
+    m.block(0,.447,.287,.204,.151,.194,CREAM)
+    for i in range(4):
+        side=Mesh()
+        for x in (-.044,.044):
+            opening(side,x,.458,.102,.058,.111)
+        turned(m,side,0,0,.287,i*pi/2)
+    hip(m,0,.287,.611,.298,.291,.328,.016,SLATE,7)
+    m.block(0,.945,.287,.015,.132,.016,GOLD)
+    m.block(0,1.023,.287,.091,.016,.016,GOLD)
+    for j in range(8):
+        cluster(m,.516,.035,-.323+.084*j,.063,.069,MOSS,rng)
+    for i in range(2):
+        for j in range(5):
+            m.block(.334+i*.076,.002,-.273+j*.121,.069,.009,.111,'#e3c49c')
+    return m
+
+
+
+def tent(palette):
+    m=Mesh()
+    for side in (-1,1):
+        for i in range(5):
+            z=.388*(i/5-.5)
+            panel=[(0,.297,z),(.207*side,.013,z),(.207*side,.013,z+.078),(0,.297,z+.078)]
+            m.faces.append((panel if side<0 else panel[::-1],palette[i%len(palette)]))
+        for z in (-.197,.197):
+            box(m,.083*side,.169,z,.015,.389,.018,OAK,roll=side*.534)
+            box(m,.14*side,.157,z,.005,.431,.006,CREAM,roll=side*.7)
+            m.block(.272*side,0,z,.016,.039,.017,BEAM)
+        m.faces.append(([(.082*side,.011,.198),(.202*side,.011,.198),(0,.292,.198)],
+                        palette[0]))
+        m.faces.append(([(.082*side,.011,.199),(.132*side,.011,.203),(0,.282,.199)],CREAM))
+    m.block(0,.29,0,.019,.017,.436,OAK)
+    m.faces.append(([(-.205,.01,-.19),(.205,.01,-.19),(0,.295,-.19)],palette[1]))
+    m.faces.append(([(-.16,.01,.108),(.16,.01,.108),(0,.286,.108)],BEAM))
+    m.block(0,.004,.133,.324,.009,.251,'#c3663c')
+    return m
+
+
+def camp():
+    m=Mesh()
+    rng=random.Random(133)
+    turned(m,tent(['#dc722c','#f7a744','#ffbc56']),-.291,0,-.138,-.46)
+    turned(m,tent(['#24665d','#489687','#61afa0']),.267,0,-.202,.565)
+    for i in range(11):
+        a=tau*i/11
+        cluster(m,.14*cos(a),.02,.212+.14*sin(a),.042,.032,ROCK,rng)
+    for i in range(3):
+        box(m,0,.028+i*.017,.212,.221,.038,.032,BEAM,yaw=i*pi/3)
+    for i in range(7):
+        a=tau*i/7
+        m.lathe(0,.212,[(.048,.045,0,0),(.096,.043,.047*cos(a),.047*sin(a)),
+                        (.146+.064*(i%3)/2,.004,.069*cos(a),.072*sin(a))],6,i,
+                ['#ff4e19','#ff9518','#ffcf32'])
+    ring(m,0,.213,[(.091,.071),(.177,.056),(.266,.004)],'#fff277',7)
+    for x,z in [(-.304,.224),(.313,.182),(.201,.438),(-.181,.475)]:
+        ring(m,x,z,[(0,.063),(.112,.053)],OAK,8)
+        ring(m,x,z,[(.112,.051),(.118,.051)],'#edbd79',8)
+        ring(m,x,z,[(.118,.028),(.12,.028)],PINE,8)
+    for i in range(4):
+        log=Mesh()
+        ring(log,0,0,[(-.103,.032),(.103,.032)],OAK,7)
+        ring(log,0,0,[(-.106,.023),(.106,.023)],PINE,7)
+        turned(m,log,-.463,.032+(i//2)*.059,.263+(i%2)*.066,roll=-.41,pitch=1.57)
+    return m
+
+
+def bear_den():
+    m=Mesh()
+    rng=random.Random(19)
+    for x,z,r,h in [(-.221,-.038,.196,.255),(.206,-.037,.213,.237),
+                    (0,-.156,.298,.358),(-.046,-.031,.231,.332)]:
+        cluster(m,x,.086,z,r,h,ROCK,rng)
+        cluster(m,x,.104+h*.77,z,r*.87,.069,MOSS,rng)
+    arch(m,0,.001,.171,.395,.324,.053,'#392821')
+    for i in range(11):
+        a=i*pi/10
+        x=.212*cos(a)
+        y=.066+.271*sin(a)
+        cluster(m,x,y,.178,.089,.091,ROCK,rng)
+        if i%3==0:
+            cluster(m,x,y+.057,.158,.071,.049,MOSS,rng)
+    # Short rounded ears, golden muzzle, dark socks and a pale crescent.
+    bear=Mesh()
+    fur='#914422'
+    dark='#4a2921'
+    def oval(x,y,z,w,h,d,c,tilt=0):
+        rounded_form(bear,(x,y,z),(w,h,d),c,tilt=tilt,sides=9)
+    oval(0,.144,0,.128,.142,.117,fur)
+    oval(0,.159,.081,.082,.093,.047,'#d38140')
+    for side in (-1,1):
+        oval(side*.072,.051,.031,.059,.064,.078,dark)
+        oval(side*.127,.158,.032,.044,.085,.042,'#743721',.34*side)
+        oval(side*.093,.347,.012,.044,.044,.037,dark)
+        oval(side*.095,.352,.04,.027,.025,.016,'#dc975f')
+    oval(0,.281,.036,.149,.119,.13,fur)
+    for side in (-1,1):
+        oval(side*.057,.304,.153,.013,.016,.012,'#251f18')
+        oval(side*.054,.31,.163,.004,.004,.004,CREAM)
+    oval(0,.261,.154,.067,.048,.052,'#f2bb76')
+    oval(0,.282,.2,.03,.019,.017,'#2f2523')
+    turned(m,bear,.167,.011,.457,-.26)
+    for x,z,h in [(-.33,.226,.062),(-.302,.294,.105),(-.239,.317,.052),(.355,.167,.072)]:
+        ring(m,x,z,[(0,.016),(h,.011)],CREAM,6)
+        ring(m,x,z,[(h-.012,.041),(h+.015,.03),(h+.024,.012)],'#e34221',9)
+        for j in range(3):
+            ring(m,x+.018*cos(2*j),z+.018*sin(2*j),[(h+.018,.007),(h+.023,.004)],CREAM,6)
+    return m
+
+
+MODELS = {'town_hall':town_hall, 'watermill':mill, 'waterwheel':wheel,
+          'treehouse':treehouse, 'lighthouse':lighthouse, 'castle':castle,
+          'church':church, 'camp':camp, 'bear_den':bear_den}
 
 
 def build():

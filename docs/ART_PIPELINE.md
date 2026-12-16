@@ -41,7 +41,7 @@
 
 `tests/fixtures/test_placeholder/` 仅用于测试材质加载、缺槽回退和逐边接缝，含四张可平铺的 G/F/W/V 地表纹理和 format_version 1 清单。生成源文件为 `scripts/generate_placeholder_art.py`；包内 README 记录用途与来源。
 
-三套正式美术包共用一份布景。[河湾 · 金枫午后](../assets/packs/cozy/manifest.json)使用橘红与蜜金枫树、青绿水面、红瓦和暖灰顶农舍。[花溪 · 春日果园](../assets/packs/orchard/manifest.json)使用粉樱与白梨花冠、嫩绿草甸、浅蓝水面与青瓦房屋。[溪谷 · 暖秋](../assets/packs/valley/README.md)采用写实笔触的草甸、苔地、碧水和碎石土路，搭配分层瓦屋与秋林。每套各有 4 张地表、1 张砂岸贴图、14 件 OBJ/MTL 装饰、18 枚透明图标。每个包独立提供清单声明的所有文件。
+三套正式美术包共用一份布景。[河湾 · 金枫午后](../assets/packs/cozy/manifest.json)使用橘红与蜜金枫树、青绿水面、红瓦和暖灰顶农舍。[花溪 · 春日果园](../assets/packs/orchard/manifest.json)使用粉樱与白梨花冠、嫩绿草甸、浅蓝水面与青瓦房屋。[溪谷 · 暖秋](../assets/packs/valley/README.md)采用写实笔触的草甸、苔地、碧水和碎石土路，搭配分层瓦屋与秋林。每套各有 4 张地表、1 张砂岸贴图、14 件基础 OBJ/MTL 装饰、18 枚透明图标。默认包另含 9 件地标模型。每个包独立提供清单声明的所有文件。
 
 每个包的根目录包含 manifest.json，以及其引用的 textures/、可选 models/ 和可选 ui/。清单格式首版固定为 format_version 1，包含稳定的 id、显示名称，以及 G/F/W/V 四个必需地形项；每项映射一张表面 PNG 和材质颜色/高光参数。装饰模型与 UI 图标是可选项，缺项使用内置资源。所有清单路径均相对包根目录；包内不接受自定义程序代码或着色器。清单示例：
 
