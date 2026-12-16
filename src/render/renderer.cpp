@@ -1249,6 +1249,39 @@ void Renderer::draw_editor(const AppState& state, const Camera& camera, int widt
   append_text(hud,std::to_string(e.board.size()),.06f,.826f,.0068f,parchment);
   sign_text(hud,title_glyphs_,U"块",.26f,.85f,.0034f,aspect,parchment);
   if (e.save_error) sign_text(hud,title_glyphs_,U"快捷栏保存失败",0,.68f,.004f,aspect,pine);
+  if (e.panel==BuildPanel::ConfirmDelete) {
+    rounded_panel(hud,-.72f,-.26f,1.44f,.52f,.06f,aspect,pine);
+    sign_text(hud,title_glyphs_,U"删除地块及绑定物件？",0,.12f,.0046f,aspect,honey);
+    sign_text(hud,title_glyphs_,U"确认后可用撤销恢复",0,-.05f,.0036f,aspect,parchment);
+#ifdef _WIN32
+    sign_text(hud,title_glyphs_,U"ENTER 删除    ESC 取消",0,-.17f,.0036f,aspect,parchment);
+#else
+    sign_text(hud,title_glyphs_,U"A 删除    B 取消",0,-.17f,.0036f,aspect,parchment);
+#endif
+    upload(hud_gpu_,hud);
+    draw_mesh(hud_gpu_,false);
+    gl_.enable(GL_DEPTH_TEST);
+    return;
+  }
+  if (e.panel==BuildPanel::ReplaceChoice) {
+    rounded_panel(hud,-.76f,-.36f,1.52f,.72f,.06f,aspect,pine);
+    sign_text(hud,title_glyphs_,U"替换地块布景",0,.23f,.0048f,aspect,honey);
+    const std::u32string_view options[]={U"保留当前布景",U"使用新地块默认布景",U"取消"};
+    for (int i=0;i<3;++i) {
+      const float y=.09f-.16f*i;
+      if (e.replace_choice==i) rounded_panel(hud,-.71f,y-.07f,1.42f,.14f,.03f,aspect,honey);
+      sign_text(hud,title_glyphs_,options[i],-.62f,y,.0040f,aspect,e.replace_choice==i?pine:parchment);
+    }
+#ifdef _WIN32
+    sign_text(hud,title_glyphs_,U"上下选择    ENTER 确认    ESC 取消",0,-.32f,.0032f,aspect,parchment);
+#else
+    sign_text(hud,title_glyphs_,U"上下选择    A 确认    B 取消",0,-.32f,.0034f,aspect,parchment);
+#endif
+    upload(hud_gpu_,hud);
+    draw_mesh(hud_gpu_,false);
+    gl_.enable(GL_DEPTH_TEST);
+    return;
+  }
   if (e.panel==BuildPanel::Tools) {
     const int first=static_cast<int>(e.first_tool());
     const int count=static_cast<int>(BuildTool::Fit)+1-first;
