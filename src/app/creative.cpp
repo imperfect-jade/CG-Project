@@ -1,5 +1,6 @@
 #include "creative.hpp"
 #include "game/river.hpp"
+#include "scene/primitive.hpp"
 #include <algorithm>
 #include <cmath>
 #include <fstream>
@@ -509,6 +510,43 @@ int Creative::add_scene_object(SceneObject object) {
   commit(std::move(edit));
   selected_object=object.id;
   return object.id;
+}
+
+int Creative::add_primitive(PrimitiveKind kind) {
+  SceneObject object;
+  object.kind=ObjectKind::Primitive;
+  object.primitive=kind;
+  object.resource=primitive_resource(kind);
+  object.color=object_color_presets[0];
+  return add_scene_object(object);
+}
+
+bool Creative::set_selected_color(int preset) {
+  const auto index=object_index(selected_object);
+  if (index>=objects.size()) return false;
+  const int count=static_cast<int>(object_color_presets.size());
+  const int choice=(preset%count+count)%count;
+  auto after=objects[index];
+  after.color=object_color_presets[choice];
+  after.edited=true;
+  Edit edit;
+  edit.objects.push_back({index,objects[index],after});
+  commit(std::move(edit));
+  return true;
+}
+
+bool Creative::cycle_selected_color(int step) {
+  const auto index=object_index(selected_object);
+  if (index>=objects.size()) return false;
+  const int count=static_cast<int>(object_color_presets.size());
+  int current=0;
+  for (int i=0;i<count;++i) {
+    const auto& preset=object_color_presets[i];
+    if (close(objects[index].color[0],preset[0]) &&
+        close(objects[index].color[1],preset[1]) &&
+        close(objects[index].color[2],preset[2])) { current=i; break; }
+  }
+  return set_selected_color((current+step+count)%count);
 }
 
 bool Creative::move_selected_object(float dx, float dz) {

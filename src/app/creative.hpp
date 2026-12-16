@@ -58,6 +58,9 @@ struct Creative {
   const SceneObject* selected() const;
   bool cycle_object(int step);
   int add_scene_object(SceneObject object);
+  int add_primitive(PrimitiveKind kind);
+  bool set_selected_color(int preset);
+  bool cycle_selected_color(int step);
   bool move_selected_object(float dx, float dz);
   bool rotate_selected_object(int steps);
   bool scale_selected_object(float factor);
