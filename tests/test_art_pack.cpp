@@ -28,17 +28,23 @@ int main(int argc, char** argv) {
   const auto valley = build_decorations(layout,defaults,defaults);
   const auto autumn = build_decorations(layout,catalog[1],defaults);
   const auto spring = build_decorations(layout,catalog[2],defaults);
-  assert(valley.size()==tile_templates.size()+2);
+  assert(valley.tiles.size()==tile_templates.size()+2);
   const auto bare = read_art_pack(packs.parent_path().parent_path()/"tests"/"fixtures"/"test_placeholder");
   assert(bare.error.empty() && bare.models.empty() && bare.bank_texture.empty());
   const auto fallback = build_decorations(layout,bare,defaults);
-  assert(autumn.size()==tile_templates.size()+2 && spring.size()==tile_templates.size()+2);
+  for (const auto* set : {&valley,&autumn,&spring,&fallback}) {
+    assert(!set->village.empty() && !set->duck.empty());
+    assert(set->village.size()%3==0 && set->duck.size()%3==0);
+  }
+  assert(valley.village.size()==fallback.village.size());
+  assert(valley.duck.size()==fallback.duck.size());
+  assert(autumn.tiles.size()==tile_templates.size()+2 && spring.tiles.size()==tile_templates.size()+2);
   for (int i = 0; i < int(tile_templates.size()); ++i) {
     const auto key = decoration_pose({tile_templates[i].edges, i}).key;
-    const auto& mesh = valley.at(key);
+    const auto& mesh = valley.tiles.at(key);
     assert(!mesh.empty() && mesh.size()%3==0);
-    assert(!autumn.at(key).empty() && autumn.at(key).size()%3==0 && !spring.at(key).empty());
-    assert(mesh.size()==fallback.at(key).size());
+    assert(!autumn.tiles.at(key).empty() && autumn.tiles.at(key).size()%3==0 && !spring.tiles.at(key).empty());
+    assert(mesh.size()==fallback.tiles.at(key).size());
     for (const auto& v : mesh) {
       assert(std::isfinite(v.position[1]));
       const auto& n = v.normal;
@@ -53,14 +59,14 @@ int main(int argc, char** argv) {
     assert(!shoreline_layout(lake,contact,edge));
     contact.edges[edge] = -1;
     const auto* bank = shoreline_layout(lake,contact,edge);
-    assert(bank && !valley.at(bank).empty() && !autumn.at(bank).empty() && !spring.at(bank).empty());
+    assert(bank && !valley.tiles.at(bank).empty() && !autumn.tiles.at(bank).empty() && !spring.tiles.at(bank).empty());
     contact.edges[edge] = 1;
     assert(!shoreline_layout(lake,contact,edge));
     contact.lake_mouths[edge] = true;
     const auto* mouth = shoreline_layout(lake,contact,edge);
-    assert(mouth && std::string(mouth)!=bank && !valley.at(mouth).empty());
+    assert(mouth && std::string(mouth)!=bank && !valley.tiles.at(mouth).empty());
     assert(!shoreline_layout(river_tile,contact,edge));
-    assert(fallback.at(mouth).size()==valley.at(mouth).size());
+    assert(fallback.tiles.at(mouth).size()==valley.tiles.at(mouth).size());
   }
   // A straight draw may bend around any corner. Reeds follow the actual water.
   for (int a = 0; a < 6; ++a) {
@@ -68,7 +74,7 @@ int main(int argc, char** argv) {
       Tile river{tile_templates[0].edges, 18, 1};
       river.edges[a] = river.edges[b] = 'W';
       const auto pose = decoration_pose(river);
-      assert(valley.count(pose.key) && autumn.count(pose.key) && spring.count(pose.key));
+      assert(valley.tiles.count(pose.key) && autumn.tiles.count(pose.key) && spring.tiles.count(pose.key));
       for (int d = 0; d < 6; ++d)
         assert((pose.key[(d+pose.rotation)%6] == 'R') == (river.edge(d) == 'W'));
     }

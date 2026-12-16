@@ -5,10 +5,6 @@
 #include <algorithm>
 #include <cmath>
 
-namespace {
-constexpr float elevation = 0.60f;
-}
-
 void Camera::pan(float right, float forward, float seconds, const std::vector<PlacedTile>& board) {
   if (right == 0 && forward == 0) return;
   constexpr float speed = 3.0f;
@@ -51,7 +47,7 @@ void Camera::orbit(float radians) { azimuth += radians; }
 
 void Camera::zoom(float steps) { distance = std::clamp(distance - steps * 0.5f, 3.0f, 14.0f); }
 
-std::array<float, 16> Camera::view_matrix() const {
+std::array<float, 16> Camera::view_matrix(float elevation) const {
   const float s = std::sin(azimuth);
   const float c = std::cos(azimuth);
   const float se = std::sin(elevation);

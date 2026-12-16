@@ -299,12 +299,9 @@ bool Renderer::init(const Mesh& mesh, const std::string& asset_dir, std::string&
   rotation_location_ = gl_.get_uniform(program_, "u_rotation");
   Mesh combined = mesh;
   index_count_ = static_cast<GLsizei>(mesh.indices.size());
-  const char* labels[] = {"NORMAL", "CREATIVE", "SETTINGS", "EXIT", "A ENTER B BACK", "B BACK"};
-  for (int i = 0; i < 6; ++i) {
-    label_start_[i] = static_cast<GLsizei>(combined.indices.size());
-    append_label(combined, labels[i], i < 4 ? (i-1.5f)*.46f : 0.f, i < 4 ? -.59f : -.84f, i < 4 ? .0078f : .010f);
-    label_count_[i] = static_cast<GLsizei>(combined.indices.size()) - label_start_[i];
-  }
+  append_label(combined,"CREATIVE",0,-.59f,.0078f);
+  append_label(combined,"B BACK",0,-.84f,.010f);
+  creative_count_ = static_cast<GLsizei>(combined.indices.size()) - index_count_;
   gl_.gen_buffers(1, &vertex_buffer_);
   gl_.gen_buffers(1, &index_buffer_);
   gl_.bind_buffer(GL_ARRAY_BUFFER, vertex_buffer_);
@@ -360,6 +357,14 @@ bool Renderer::init(const Mesh& mesh, const std::string& asset_dir, std::string&
   }
   quad.indices[0]={0,1,2,1,3,2};
   upload(backdrop_quad_,quad);
+  upload(menu_ground_,menu_ground());
+  TerrainMesh sky;
+  append_box(sky,-1,-1,2,2,{1.f,.91f,.74f});
+  for (auto& v : sky.vertices) {
+    if (v.position[1] < 0) continue;
+    v.color[0]=.48f; v.color[1]=.77f; v.color[2]=.85f;
+  }
+  upload(menu_sky_,sky);
   packs_ = discover_art_packs(assets/"packs");
   layout_ = assets/"layouts"/"countryside.json";
   preference_ = assets.parent_path()/"selected_pack.txt";
@@ -413,22 +418,23 @@ bool Renderer::activate_pack(int index, std::string& error) {
   PropBuffers props;
   try {
     auto meshes = build_decorations(layout_,pack,packs_.front());
-    for (const auto& entry : meshes) {
-      auto& gpu = props[entry.first];
-      const auto& vertices = entry.second;
+    auto stage = [&](PropBuffer& gpu, const std::vector<TerrainVertex>& vertices) {
       gl_.gen_buffers(1,&gpu.vertex);
       gl_.bind_buffer(GL_ARRAY_BUFFER,gpu.vertex);
       gl_.buffer_data(GL_ARRAY_BUFFER,vertices.size()*sizeof(TerrainVertex),vertices.data(),GL_STATIC_DRAW);
       if (gl_.get_error()!=GL_NO_ERROR) throw std::runtime_error("Decoration upload failed");
       gpu.count = static_cast<GLsizei>(vertices.size());
-    }
+    };
+    for (const auto& entry : meshes.tiles) stage(props.tiles[entry.first],entry.second);
+    stage(props.village,meshes.village);
+    stage(props.duck,meshes.duck);
   } catch (const std::exception& ex) {
     release_decorations(props);
     gl_.delete_textures(staged.size(),staged.data());
     error = ex.what();
     return false;
   }
-  props.swap(decorations_);
+  std::swap(props,decorations_);
   release_decorations(props);
   backdrop_aspect_=aspect;
   textures_.swap(staged);
@@ -515,7 +521,7 @@ void Renderer::draw_settings(const AppState& state, const Music& music, int widt
     material_panel(panel,swatches,aspect);
   } else if (state.screen == Screen::Music) {
     music_panel(panel,music,state.music_row,aspect);
-  } else if (state.screen == Screen::Controls) {
+  } else {
     append_text(panel,"CONTROLS",-.63f,.55f,.009f,ink);
     const char* bindings[][2] = {
       {"LEFT STICK","MOVE TILE"},{"RIGHT STICK","PAN CAMERA"},{"UP DOWN","ZOOM"},
@@ -528,19 +534,14 @@ void Renderer::draw_settings(const AppState& state, const Music& music, int widt
       append_text(panel,bindings[i][1],.02f,y,.0065f,ink);
     }
     append_text(panel,"B BACK",-.60f,-.65f,.0055f,ink);
-  } else {
-    append_text(panel,"SETTINGS",-.63f,.55f,.009f,ink);
-    const char* labels[]={"MUSIC","MATERIALS","CONTROLS"};
-    for (int i=0; i<3; ++i) {
-      const float y=.29f-.19f*i;
-      const bool selected=state.settings_selection==i;
-      if (selected) rounded_panel(panel,-.65f,y-.035f,1.30f,.14f,.035f,aspect,pine);
-      const Color color=selected?parchment:ink;
-      append_text(panel,labels[i],-.58f,y,.008f,color);
-      if (i==0) append_text(panel,music.enabled()?"ON":"OFF",.40f,y,.008f,color);
+  }
+  // Move both text and live swatches on the same sheet beside the roof.
+  for (auto* sheet : {&panel,&swatches}) {
+    for (auto& vertex : sheet->vertices) {
+      auto& p=vertex.position;
+      p[0]=.80f*p[0]-.305f-.08f*(1-menu_.reveal());
+      p[1]=.94f*p[1]+.04f*p[0]+.015f*menu_.swing();
     }
-    if (music.enabled()) append_text(panel,music.status(),-.60f,-.36f,.0065f,ink);
-    append_text(panel,"A OPEN    B BACK",-.60f,-.65f,.0055f,ink);
   }
   upload(hud_gpu_,panel);
   draw_mesh(hud_gpu_,false);
@@ -648,16 +649,320 @@ void Renderer::choose_material() {
   pack_message_ = settings ? "" : "PREFERENCE WRITE FAILED";
 }
 
-void Renderer::draw(const AppState& state, const NormalFlow& flow, const Camera& camera,
-                    int width, int height, float award_time, const Music& music) {
-  if (width<=0 || height<=0) return;
-  backdrop(width,height,state.screen == Screen::Menu || state.screen == Screen::Creative ? .48f : 1.f);
-  if (state.screen == Screen::Music || state.screen == Screen::Settings || state.screen == Screen::Controls || state.screen == Screen::Materials) {
+namespace {
+void falling_leaves(TerrainMesh& mesh, const MenuScene& scene, float aspect) {
+  constexpr Color colors[]={{.92f,.48f,.22f},{.98f,.77f,.29f},{.57f,.72f,.32f}};
+  for (int i=0;i<8;++i) {
+    const float t=(scene.leaf_time()-.047f*i)/(.82f+.09f*(i%3));
+    if (t<=0 || t>=1) continue;
+    const float phase=6.f*t+2.1f*i;
+    const float x=scene.direction()*(-.92f+.48f*(i%4)+.59f*t+.11f*std::sin(phase));
+    const float y=1.08f-2.2f*t+.12f*std::sin(.7f*phase);
+    const float angle=.83f*std::sin(phase)+.37f*i;
+    const float size=(.040f+.010f*(i%3))*std::sin(3.14159f*t);
+    const float c=size*std::cos(angle),s=size*std::sin(angle);
+    auto point=[&](float u,float v) {
+      v*=std::cos(1.3f*phase);
+      return std::array<float,3>{x+(u*c-v*s)/aspect,y+u*s+v*c,0};
+    };
+    auto color=colors[i%3];
+    for (float side : {-1.f,1.f}) {
+      append_surface_quad(mesh,{{point(-1,0),point(-.43f,side*.4f),
+                                 point(1,0),point(.26f,side*.34f)}},color);
+      for (auto& channel : color) channel*=.77f;
+    }
+  }
+}
+
+void sign_text(TerrainMesh& mesh, const std::vector<unsigned char>& font,
+               std::u32string_view label, float x, float y, float px, float aspect, Color color) {
+  x-=9.f*px*label.size();
+  for (char32_t ch : label) {
+    const auto* glyph=font.data()+32*ch;
+    for (int r=0;r<16;++r) {
+      for (int c=0;c<16;++c)
+        if (glyph[r*2+c/8] & (128>>(c%8)))
+          append_box(mesh,x+c*px,y+(6-r)*px*aspect,px,px*aspect,color);
+    }
+    x+=18*px;
+  }
+}
+
+void paper_tab(TerrainMesh& panel, int i, float lift, bool active, float aspect,
+               const std::vector<unsigned char>& font) {
+  constexpr std::u32string_view labels[] = {U"普通模式",U"创造模式",U"设置",U"退出"};
+  const float x=(i-1.5f)*.47f, y=-.809f;
+  const float sign=i%2 ? -1.f : 1.f;
+  const float angle=sign*(.013f+.032f*lift);
+  const float c=std::cos(angle),s=std::sin(angle);
+  const float scale=1+.065f*lift;
+  const Color stock{1,.965f,.86f};
+  const Color paper=active ? ink : stock;
+  const Color print=active ? stock : pine;
+  rounded_panel(panel,x-.208f,y-.104f,.416f,.18f,.039f,aspect,{.39f,.32f,.22f});
+  rounded_panel(panel,x-.21f,y-.094f,.42f,.18f,.038f,aspect,{1,.86f,.55f});
+  const auto start=panel.vertices.size();
+  rounded_panel(panel,-.21f,-.09f,.42f,.18f,.035f,aspect,paper);
+  // Small fibres stay fixed to the sheet when it moves.
+  for (int k=0;k<48;++k) {
+    const float u=.001f*((k*137+i*41)%389-194);
+    const float v=.001f*((k*67+i*11)%149-74);
+    const float tint=active ? 1.13f : .95f;
+    append_box(panel,u,v,.002f+.001f*(k%5),.002f,
+               {paper[0]*tint,paper[1]*tint,paper[2]*tint});
+  }
+  sign_text(panel,font,labels[i],0,0,.0039f,aspect,print);
+  for (size_t j=start;j<panel.vertices.size();++j) {
+    auto& vertex=panel.vertices[j];
+    auto& p=vertex.position;
+    const float curl=std::max(0.f,(sign*p[0]-.13f)/.08f);
+    const float u=p[0]*scale, v=p[1]*scale;
+    p[0]=x+c*u-s*v/aspect;
+    p[1]=y+.013f+.028f*lift+s*u*aspect+c*v+lift*curl*curl*.022f;
+    for (float& channel : vertex.color) channel*=1-.1f*lift*curl;
+  }
+}
+}
+
+void Renderer::draw_sky(float opacity) {
+  const Matrix identity = {1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1};
+  gl_.disable(GL_DEPTH_TEST);
+  gl_.use_program(terrain_program_);
+  gl_.active_texture(GL_TEXTURE0);
+  gl_.uniform_matrix(terrain_mvp_,1,GL_FALSE,identity.data());
+  gl_.uniform3(terrain_offset_,0,0,0);
+  gl_.uniform3(terrain_tint_,1,1,1);
+  gl_.uniform3(eye_,0,3,0);
+  gl_.uniform1(terrain_rotation_,0);
+  gl_.uniform1(terrain_unlit_,1);
+  if (opacity<1) {
+    gl_.enable(GL_BLEND);
+    gl_.blend_func(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA);
+    gl_.uniform1(terrain_opacity_,opacity);
+  }
+  draw_mesh(menu_sky_,false);
+  gl_.uniform1(terrain_opacity_,1);
+  gl_.disable(GL_BLEND);
+  gl_.enable(GL_DEPTH_TEST);
+}
+
+namespace {
+void hang_signs(TerrainMesh& mesh, const std::vector<unsigned char>& font,
+                const MenuScene& scene, MenuLayer layer, int item, const NormalFlow& flow,
+                const Matrix& mvp, float aspect) {
+  const bool roof=layer==MenuLayer::Roof;
+  const bool paused=layer==MenuLayer::Pause;
+  const bool seed=layer==MenuLayer::Seed, warning=layer==MenuLayer::Replace;
+  const auto& pose=scene.pose();
+  // Blend the projected mount with the safe reading area during an orbit.
+  const float x=roof?-.073f:-.048f, y=roof?.429f:.186f, z=roof?-.045f:.183f;
+  const float w=std::max(.01f,mvp[3]*x+mvp[7]*y+mvp[11]*z+mvp[15]);
+  const float base=pose.anchor_x;
+  const float cx=paused ? base : std::clamp((mvp[0]*x+mvp[4]*y+mvp[8]*z+mvp[12])/w,base-.015f,base+.015f);
+  const float top=paused ? pose.height : std::clamp((mvp[1]*x+mvp[5]*y+mvp[9]*z+mvp[13])/w,pose.height-.02f,pose.height+.02f);
+  const Color brass{.99f,.73f,.29f}, wood{.38f,.23f,.14f}, gold{1,.86f,.51f};
+  const int count=roof?3:seed||warning||paused?2:flow.entry_count();
+  auto pin=[&](float u,float v,float size) {
+    rounded_panel(mesh,u-size/aspect,v-size,2*size/aspect,2*size,size,aspect,wood);
+    rounded_panel(mesh,u-.71f*size/aspect,v-.57f*size,1.42f*size/aspect,1.42f*size,size,aspect,brass);
+  };
+  auto cord=[&](float a,float b,float c,float d) {
+    for (float width : {.006f,.0027f}) {
+      append_surface_quad(mesh,{{{a-width,b,0},{a+width,b,0},{c-width,d,0},{c+width,d,0}}},
+                          width>.004f?wood:gold);
+    }
+  };
+  const float spacing=seed||warning?.322f:.285f;
+  const auto row_y=[&](int i) { return top-.29f-spacing*i+.055f*(1-scene.reveal(i)); };
+  const float swing=paused ? 0.f : .02f*scene.swing();
+  for (float edge : {-1.f,1.f}) {
+    const float u=cx+edge*.244f;
+    cord(cx,top,u,row_y(0));
+    cord(u,row_y(0),u+pose.lean,row_y(count-1));
+  }
+  pin(cx,top,.024f);
+  constexpr std::u32string_view options[]={U"继续游戏",U"随机新局",U"输入种子"};
+  constexpr std::u32string_view settings[]={U"音乐设置",U"美术包",U"按键说明"};
+  for (int i=0;i<count;++i) {
+    const int index=layer==MenuLayer::Door?i+3-count:i;
+    const float show=scene.reveal(i);
+    const bool active=seed||warning ? i==1 : item==index;
+    // In pause only the ink, backing and leaf change with selection.
+    const float lift=paused ? 0.f : seed||warning ? (i==1?1.f:0.f) : scene.focus(index);
+    const float half=paused?.35f:seed||warning?.42f:.325f+.020f*lift;
+    const float angle=(i%2?.018f:-.018f)+lift*.030f+swing-.045f*(1-show);
+    const float c=std::cos(angle),s=std::sin(angle);
+    const float u=cx+.024f*lift+pose.lean*i/(count-1)-.035f*(1-show);
+    const float v=row_y(i);
+    const float scale=.92f+.08f*show;
+    const auto start=mesh.vertices.size();
+    const Color face=active?(warning?Color{.56f,.24f,.14f}:pine):parchment;
+    const Color print=active?parchment:ink;
+    rounded_panel(mesh,-half+.008f,-.131f,2*half,.210f,.038f,aspect,wood);
+    rounded_panel(mesh,-half,-.119f,2*half,.215f,.034f,aspect,active?brass:Color{.83f,.62f,.39f});
+    rounded_panel(mesh,-half,-.095f,2*half,.207f,.034f,aspect,face);
+    if (seed && i==1) {
+      const auto digits=flow.seed_text();
+      for (int k=0;k<8;++k) {
+        const float at=(k-3.5f)*.095f;
+        if (k==item) rounded_panel(mesh,at-.042f,-.066f,.084f,.15f,.016f,aspect,gold);
+        append_text(mesh,digits.substr(k,1),at-.025f,-.026f,.010f,k==item?ink:parchment);
+      }
+    } else {
+      std::u32string_view label;
+      if (seed) label=U"输入种子";
+      else if (warning) label=i==0?U"将覆盖当前对局":U"确认开始新局";
+      else if (paused) label=i==0?U"继续游戏":U"返回主菜单";
+      else if (roof) label=settings[i];
+      else label=options[i+3-count];
+      sign_text(mesh,font,label,0,.005f,warning?.0052f:.0055f+lift*.0006f,aspect,print);
+      pin(-half+.044f,.013f,.014f);
+      pin(half-.044f,.013f,.014f);
+      if (active) {
+        // A two-tone folded leaf points at the active line.
+        append_surface_quad(mesh,{{{-half-.062f,-.020f,0},{-half-.043f,.060f,0},
+                                  {-half+.018f,.009f,0},{-half+.005f,.059f,0}}},gold);
+        append_surface_quad(mesh,{{{-half-.058f,-.026f,0},{-half+.01f,.005f,0},
+                                  {-half-.018f,-.064f,0},{-half+.002f,-.045f,0}}},brass);
+      }
+    }
+    for (size_t j=start;j<mesh.vertices.size();++j) {
+      auto& p=mesh.vertices[j].position;
+      const float a=p[0]*scale,b=p[1]*scale;
+      p[0]=u+a*c-b*s/aspect;
+      p[1]=v+b*c+a*s*aspect;
+    }
+  }
+  // Compact keyboard/controller legend at the edge of the scene.
+  const float left=-.93f;
+  const float width=seed?1.43f:warning?.74f:1.08f;
+  rounded_panel(mesh,left,-.925f,width,.125f,.038f,aspect,pine);
+#ifdef _WIN32
+  const char* accept="ENTER", *back="ESC";
+#else
+  const char* accept="A", *back="B";
+#endif
+  float pos=left+.04f;
+  if (!warning) {
+    sign_text(mesh,font,seed?U"左右选位  上下调数":U"上下选择",
+              pos+(seed?.298f:.135f),-.862f,.0036f,aspect,parchment);
+    pos+=seed?.68f:.35f;
+  }
+  append_text(mesh,accept,pos,-.886f,.0063f,gold);
+  sign_text(mesh,font,U"确认",pos+.265f,-.862f,.0036f,aspect,parchment);
+  append_text(mesh,back,pos+.39f,-.886f,.0063f,gold);
+  sign_text(mesh,font,U"返回",pos+.585f,-.862f,.0036f,aspect,parchment);
+}
+}
+
+void Renderer::draw_menu(const AppState& state, const NormalFlow& flow, int width, int height,
+                         float seconds, const BoardEntrance& entrance, const Music& music) {
+  const int selection=state.selection;
+  MenuLayer layer=MenuLayer::Main;
+  int item=0;
+  switch (state.screen) {
+    case Screen::Normal:
+      if (flow.page()==NormalPage::SeedEntry) { layer=MenuLayer::Seed; item=flow.seed_digit_index(); }
+      else if (flow.page()==NormalPage::ConfirmNew) layer=MenuLayer::Replace;
+      else { layer=MenuLayer::Door; item=flow.entry_selection()+3-flow.entry_count(); }
+      break;
+    case Screen::Settings: layer=MenuLayer::Roof; item=state.settings_selection; break;
+    case Screen::Music: layer=MenuLayer::Music; break;
+    case Screen::Controls: layer=MenuLayer::Controls; break;
+    case Screen::Materials: layer=MenuLayer::Materials; break;
+    default: break;
+  }
+  auto shot=menu_.advance(selection,seconds,layer,item);
+  const bool valley = packs_[active_pack_].id=="valley" ||
+                      !packs_[active_pack_].models.count("building.cottage");
+  if (valley && selection==0) {
+    const float t=menu_.progress();
+    const float weight=t*t*(3-2*t);
+    shot.duck[0]-=.021f*weight;
+    shot.duck[1]-=.013f*weight;
+    shot.duck[2]+=.003f*weight;
+  }
+  if (entrance.active()) entrance.approach(shot,valley);
+  const float aspect=static_cast<float>(width)/height;
+  gl_.viewport(0,0,width,height);
+  gl_.clear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);
+  draw_sky(1);
+  gl_.uniform1(terrain_unlit_,0);
+  const float f=2.55f;
+  const Matrix projection = {f/aspect,0,0,0, 0,f,0,0, 0,0,-1.0002f,-1, 0,0,-.002f,0};
+  const auto& camera = shot.camera;
+  const auto view = camera.view_matrix(shot.elevation);
+  const auto mvp = multiply(projection,view);
+  gl_.uniform_matrix(terrain_mvp_,1,GL_FALSE,mvp.data());
+  gl_.uniform3(eye_,camera.target[0]+view[2]*camera.distance,
+               camera.target[1]+view[6]*camera.distance,camera.target[2]+view[10]*camera.distance);
+  draw_mesh(menu_ground_,true);
+  draw_props(decorations_.village);
+  gl_.uniform3(terrain_offset_,shot.duck[0],shot.duck[1],shot.duck[2]);
+  gl_.uniform1(terrain_rotation_,shot.facing);
+  draw_props(decorations_.duck);
+
+  if (entrance.active()) {
+    // The scene behind the expanding pane is the actual board, clipped in screen space.
+    if (entrance.pane_radius()>0) {
+      const int radius=static_cast<int>(height*.5f*f*entrance.pane_radius()/camera.distance);
+      gl_.enable(GL_SCISSOR_TEST);
+      gl_.scissor(width/2-radius,height/2-radius,2*radius,2*radius);
+    }
+    return;
+  }
+  if (layer==MenuLayer::Music || layer==MenuLayer::Materials || layer==MenuLayer::Controls) {
     draw_settings(state,music,width,height);
     return;
   }
-  if (state.screen == Screen::Normal) { draw_normal(flow, camera, width, height, award_time); return; }
-  if (width <= 0 || height <= 0) return;
+  const Matrix identity = {1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1};
+  gl_.disable(GL_DEPTH_TEST);
+  gl_.uniform1(terrain_unlit_,1);
+  gl_.uniform1(terrain_rotation_,0);
+  gl_.uniform3(terrain_offset_,0,0,0);
+  gl_.uniform_matrix(terrain_mvp_,1,GL_FALSE,identity.data());
+  TerrainMesh panel;
+  falling_leaves(panel,menu_,aspect);
+  rounded_panel(panel,-.936f,.772f,.48f,.14f,.04f,aspect,pine);
+  if (layer==MenuLayer::Main) {
+    append_text(panel,"HEXHAVEN",-.884f,.811f,.008f,parchment);
+    for (int i=0;i<4;++i) paper_tab(panel,i,menu_.lift(i),i==selection,aspect,title_glyphs_);
+  } else {
+    sign_text(panel,title_glyphs_,layer==MenuLayer::Roof?U"游戏设置":U"普通模式",
+              -.694f,.842f,.0044f,aspect,parchment);
+    hang_signs(panel,title_glyphs_,menu_,layer,item,flow,mvp,aspect);
+  }
+  upload(hud_gpu_,panel);
+  draw_mesh(hud_gpu_,false);
+  gl_.enable(GL_DEPTH_TEST);
+}
+
+void Renderer::draw(const AppState& state, const NormalFlow& flow, const Camera& camera,
+                    int width, int height, float award_time, const Music& music, float seconds,
+                    const BoardEntrance& entrance) {
+  if (width<=0 || height<=0) return;
+  if (state.screen!=Screen::Creative && (state.screen!=Screen::Normal || flow.choosing_game())) {
+    if (pause_signs_.opening()>0) pause_signs_={};
+    draw_menu(state,flow,width,height,seconds,entrance,music);
+    return;
+  }
+  if (state.screen == Screen::Normal) {
+    const bool paused=flow.page()==NormalPage::Paused;
+    if (paused || pause_signs_.opening()>0)
+      pause_signs_.advance(0,seconds,paused?MenuLayer::Pause:MenuLayer::Main,flow.pause_selection());
+    const bool window=entrance.time<BoardEntrance::through_window;
+    if (window) {
+      draw_menu(state,flow,width,height,seconds,entrance,music);
+      if (entrance.pane_radius()==0) return;
+    }
+    backdrop(width,height,1);
+    if (entrance.active()) draw_sky(1-entrance.rise());
+    draw_normal(flow,entrance.active()?entrance.board_camera(camera):camera,
+                width,height,award_time,entrance);
+    if (window) gl_.disable(GL_SCISSOR_TEST);
+    return;
+  }
+  backdrop(width,height,.48f);
   gl_.viewport(0, 0, width, height);
   const float f = 1.7320508f;
   const float aspect = static_cast<float>(width) / static_cast<float>(height);
@@ -675,36 +980,21 @@ void Renderer::draw(const AppState& state, const NormalFlow& flow, const Camera&
   gl_.attrib_pointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(Vertex), reinterpret_cast<void*>(offsetof(Vertex, position)));
   gl_.attrib_pointer(1, 3, GL_FLOAT, GL_FALSE, sizeof(Vertex), reinterpret_cast<void*>(offsetof(Vertex, color)));
   gl_.uniform1(rotation_location_, 0.0f);
-  const int count = state.screen == Screen::Menu ? 4 : 1;
-  for (int i = 0; i < count; ++i) {
-    gl_.uniform3(offset_location_, count == 4 ? (i - 1.5f) * 1.85f : 0.0f, 0, 0);
-    const float shade = count == 4 && i != state.selection ? 0.48f : 1.0f;
-    const float red = state.screen == Screen::Creative || (count == 4 && i == 1) ? 0.83f : 1.0f;
-    const float blue = state.screen == Screen::Creative || (count == 4 && i == 1) ? 1.3f : 1.0f;
-    gl_.uniform3(tint_location_, shade * red, shade, shade * blue);
-    gl_.draw_elements(GL_TRIANGLES, index_count_, GL_UNSIGNED_SHORT, nullptr);
-  }
+  gl_.uniform3(offset_location_,0,0,0);
+  gl_.uniform3(tint_location_,.83f,1,1.3f);
+  gl_.draw_elements(GL_TRIANGLES, index_count_, GL_UNSIGNED_SHORT, nullptr);
   const Matrix identity = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
   gl_.uniform_matrix(mvp_location_, 1, GL_FALSE, identity.data());
-  const int first = count == 4 ? 0 : 1;
-  const int last = count == 4 ? 4 : 2;
-  for (int i = first; i < last; ++i) {
-    gl_.uniform3(offset_location_, count == 4 ? 0.0f : -((i - 1.5f) * .46f), 0, 0);
-    const float light = count == 4 && i != state.selection ? 0.45f : 1.0f;
-    gl_.uniform3(tint_location_, light, light, light);
-    gl_.draw_elements(GL_TRIANGLES, label_count_[i], GL_UNSIGNED_SHORT,
-        reinterpret_cast<const void*>(static_cast<std::size_t>(label_start_[i]) * sizeof(unsigned short)));
-  }
-  const int footer = count == 4 ? 4 : 5;
-  gl_.uniform3(offset_location_, 0, 0, 0);
-  gl_.uniform3(tint_location_, 0.7f, 0.7f, 0.7f);
-  gl_.draw_elements(GL_TRIANGLES, label_count_[footer], GL_UNSIGNED_SHORT,
-      reinterpret_cast<const void*>(static_cast<std::size_t>(label_start_[footer]) * sizeof(unsigned short)));
+  gl_.uniform3(tint_location_,1,1,1);
+  gl_.draw_elements(GL_TRIANGLES, creative_count_, GL_UNSIGNED_SHORT,
+      reinterpret_cast<const void*>(static_cast<std::size_t>(index_count_) * sizeof(unsigned short)));
 }
 
 void Renderer::release_decorations(PropBuffers& buffers) {
-  for (auto& entry : buffers) gl_.delete_buffers(1,&entry.second.vertex);
-  buffers.clear();
+  for (auto& entry : buffers.tiles) gl_.delete_buffers(1,&entry.second.vertex);
+  gl_.delete_buffers(1,&buffers.village.vertex);
+  gl_.delete_buffers(1,&buffers.duck.vertex);
+  buffers = {};
 }
 
 void Renderer::shutdown() {
@@ -718,7 +1008,7 @@ void Renderer::shutdown() {
   board_batches_.clear();
   board_batch_count_ = 0;
   for (GpuMesh* gpu : {&current_gpu_, &next_gpu_, &marker_gpu_,
-                       &hud_gpu_, &award_gpu_, &backdrop_quad_}) release(*gpu);
+                       &hud_gpu_, &award_gpu_, &backdrop_quad_, &menu_ground_, &menu_sky_}) release(*gpu);
   if (textures_[0]) gl_.delete_textures(textures_.size(), textures_.data());
   textures_ = {};
   if (terrain_program_) gl_.delete_program(terrain_program_);
@@ -765,8 +1055,11 @@ void Renderer::draw_decorations(const Tile& tile) {
 }
 
 void Renderer::draw_props(const std::string& key, int rotation) {
-  const auto& props = decorations_.at(key);
   gl_.uniform1(terrain_rotation_, rotation * 1.04719755f);
+  draw_props(decorations_.tiles.at(key));
+}
+
+void Renderer::draw_props(const PropBuffer& props) {
   bind_vertices(props.vertex);
   gl_.uniform1(terrain_textured_,0);
   gl_.uniform3(diffuse_,1,1,1);
@@ -847,8 +1140,8 @@ void Renderer::prepare_tiles(const GameSession& game, bool joined) {
   cached_joined_ = joined;
 }
 
-void Renderer::draw_normal(const NormalFlow& flow, const Camera& camera, int width,
-                           int height, float award_time) {
+void Renderer::draw_normal(const NormalFlow& flow, const Camera& source, int width,
+                           int height, float award_time, const BoardEntrance& entrance) {
   if (width <= 0 || height <= 0) return;
   gl_.viewport(0, 0, width, height);
   gl_.enable(GL_DEPTH_TEST);
@@ -863,7 +1156,22 @@ void Renderer::draw_normal(const NormalFlow& flow, const Camera& camera, int wid
   const float aspect = static_cast<float>(width) / static_cast<float>(height);
   const Matrix projection = {f / aspect, 0, 0, 0, 0, f, 0, 0,
                              0, 0, -1.002002f, -1, 0, 0, -0.2002002f, 0};
-  const Matrix view = camera.view_matrix();
+  Camera camera=source;
+  float elevation=.11f+.49f*entrance.rise();
+  const float amount=pause_signs_.opening();
+  if (amount>0) {
+    // Frame the last tile on the right throughout pause, independent of focus.
+    const auto cell=game->board().back().coord;
+    camera.azimuth-=amount*.37f;
+    elevation-=amount*.08f;
+    camera.distance+=amount*(3.25f-source.distance);
+    const float shift=.32f*camera.distance;
+    const float x=1.7320508f*(cell.q+.5f*cell.r)-shift*std::cos(camera.azimuth);
+    const float z=1.5f*cell.r+shift*std::sin(camera.azimuth);
+    camera.target[0]+=amount*(x-source.target[0]);
+    camera.target[2]+=amount*(z-source.target[2]);
+  }
+  const Matrix view = camera.view_matrix(elevation);
   const Matrix mvp = multiply(projection, view);
   gl_.uniform3(eye_,camera.target[0]+view[2]*camera.distance,
                camera.target[1]+view[6]*camera.distance,camera.target[2]+view[10]*camera.distance);
@@ -872,8 +1180,10 @@ void Renderer::draw_normal(const NormalFlow& flow, const Camera& camera, int wid
   gl_.uniform1(terrain_rotation_, 0.0f);
   gl_.uniform3(terrain_offset_, 0, 0, 0);
   gl_.uniform3(terrain_tint_, 1, 1, 1);
+  const float opacity=entrance.hud();
+  const bool settled=entrance.rise()>=1;
   const auto& mouths = preview_score.lake_mouths;
-  const bool joined = legal && flow.page() == NormalPage::Playing &&
+  const bool joined = settled && legal && flow.page() == NormalPage::Playing &&
       (game->current()->is_river() || std::any_of(mouths.begin(), mouths.end(), [](bool m) { return m; }));
   const int panel = std::min(width / 5, height / 5);
   const int margin = std::max(6, height / 40);
@@ -890,8 +1200,9 @@ void Renderer::draw_normal(const NormalFlow& flow, const Camera& camera, int wid
     }
     gl_.uniform3(terrain_offset_,0,0,0);
     gl_.uniform1(terrain_rotation_,0);
+    if (entrance.rise() < .68f) return;
     TerrainMesh markers;
-    if (game->highlight_tasks()) {
+    if (settled && game->highlight_tasks()) {
       for (std::size_t i=0;i<game->board().size();++i) {
         const PlacedTile& placed=game->board()[i];
         bool member=false;
@@ -909,14 +1220,14 @@ void Renderer::draw_normal(const NormalFlow& flow, const Camera& camera, int wid
       const HexCoord cursor = game->cursor();
       const float lift = joined ? 0.f : .38f;
       gl_.uniform3(terrain_offset_, 1.7320508f * (cursor.q + cursor.r * 0.5f),
-                   lift, 1.5f * cursor.r);
+                   lift+12.f*(1.f-entrance.rise()), 1.5f * cursor.r);
       if (!legal) gl_.uniform3(terrain_tint_, 1.4f, 0.35f, 0.35f);
       if (!joined) draw_mesh(current_gpu_, true);
       draw_decorations(*game->current());
-      if (game->current()->quest && game->highlight_tasks())
+      if (settled && game->current()->quest && game->highlight_tasks())
         append_task_outline(markers, 1.7320508f * (cursor.q + cursor.r * 0.5f),
                             lift + .33f, 1.5f * cursor.r);
-      if (legal) append_contact_markers(markers, cursor, preview_score, joined);
+      if (settled && legal) append_contact_markers(markers, cursor, preview_score, joined);
       gl_.uniform1(terrain_rotation_, 0.0f);
       gl_.uniform3(terrain_offset_, 0, 0, 0);
       gl_.uniform3(terrain_tint_, 1, 1, 1);
@@ -927,8 +1238,8 @@ void Renderer::draw_normal(const NormalFlow& flow, const Camera& camera, int wid
       draw_mesh(marker_gpu_, false);
       gl_.uniform1(terrain_unlit_, 0.0f);
     }
-    if (game->next() && flow.page() == NormalPage::Playing) {
-      const int x = width - panel - margin, y = margin;
+    if (game->next() && flow.page() == NormalPage::Playing && opacity>0) {
+      const int x = width - panel - margin, y = margin-static_cast<int>((1-opacity)*(panel+margin));
       gl_.enable(GL_SCISSOR_TEST);
       gl_.scissor(x, y, panel, panel);
       gl_.clear(GL_DEPTH_BUFFER_BIT);
@@ -960,6 +1271,7 @@ void Renderer::draw_normal(const NormalFlow& flow, const Camera& camera, int wid
     }
   }
 
+  if (opacity==0) return;
   TerrainMesh hud;
   const Color gold{1.0f, 0.81f, 0.38f};
   TerrainMesh award;
@@ -986,10 +1298,7 @@ void Renderer::draw_normal(const NormalFlow& flow, const Camera& camera, int wid
 
   const bool paused = flow.page() == NormalPage::Paused;
   const bool finished = flow.page() == NormalPage::Finished;
-  if (flow.page() != NormalPage::Playing) {
-    const float bottom = finished ? -.56f : -.42f;
-    rounded_panel(hud,-.48f,bottom,.96f,.45f-bottom,.055f,aspect,parchment);
-  }
+  if (finished) rounded_panel(hud,-.48f,-.56f,.96f,1.01f,.055f,aspect,parchment);
   auto centered_text = [&](const std::string& label, float y, float pixel, Color color) {
     append_text(hud,label,-.5f*(6*label.size()-1)*pixel,y,pixel,color);
   };
@@ -997,35 +1306,7 @@ void Renderer::draw_normal(const NormalFlow& flow, const Camera& camera, int wid
     if (selected) rounded_panel(hud,-.33f,y-.03f,.66f,.12f,.04f,aspect,pine);
     centered_text(label,y,.0077f,selected ? parchment : ink);
   };
-  if (flow.page() == NormalPage::Entry) {
-    centered_text("NORMAL",.28f,.009f,ink);
-    const int first_new = game ? 1 : 0;
-    const float first_y = game ? .105f : .055f;
-    if (game) dialog_button("CONTINUE",first_y,flow.entry_selection()==0);
-    dialog_button("NEW RANDOM",first_y-.15f*first_new,flow.entry_selection()==first_new);
-    dialog_button("ENTER SEED",first_y-.15f*(first_new+1),flow.entry_selection()==first_new+1);
-    centered_text("A SELECT    B BACK",-.34f,.0056f,ink);
-  } else if (flow.page() == NormalPage::SeedEntry) {
-    centered_text("ENTER SEED",.28f,.009f,ink);
-    const std::string digits = flow.seed_text();
-    constexpr float step = .092f;
-    for (int i=0; i<8; ++i) {
-      const float x = (i-3.5f)*step;
-      const bool active = i==flow.seed_digit_index();
-      rounded_panel(hud,x-.041f,-.035f,.082f,.16f,.018f,aspect,
-                    active ? pine : Color{.88f,.83f,.70f});
-      append_text(hud,digits.substr(i,1),x-.025f,.010f,.010f,active ? parchment : ink);
-    }
-    centered_text("LEFT RIGHT  SELECT DIGIT",-.15f,.0053f,ink);
-    centered_text("UP DOWN  CHANGE VALUE",-.225f,.0053f,ink);
-    centered_text("A START    B BACK",-.34f,.0056f,ink);
-  } else if (flow.page() == NormalPage::ConfirmNew) {
-    centered_text("REPLACE GAME",.28f,.009f,ink);
-    centered_text("STARTING A NEW GAME",.105f,.0062f,ink);
-    centered_text("REPLACES THIS RUN",.02f,.0062f,ink);
-    dialog_button("A REPLACE",-.16f,true);
-    centered_text("B BACK",-.34f,.0056f,ink);
-  } else if (flow.page() == NormalPage::Playing) {
+  if (flow.page() == NormalPage::Playing) {
     const std::string total = std::to_string(game->score());
     const std::string pending = joined ? "+" + std::to_string(forecast.total_points()) : "";
     const float extra = joined ? .03f + .036f * pending.size() : 0.f;
@@ -1045,13 +1326,14 @@ void Renderer::draw_normal(const NormalFlow& flow, const Camera& camera, int wid
       quest_badge(hud,dockCenter,dockTop-.025f,aspect,next,next.target);
     }
   } else if (paused) {
-    append_text(hud,"PAUSED",-.165f,.27f,.009f,ink);
-    dialog_button("CONTINUE",.065f,flow.pause_selection()==0);
-    dialog_button("MAIN MENU",-.095f,flow.pause_selection()==1);
+    rounded_panel(hud,-.936f,.772f,.48f,.14f,.04f,aspect,pine);
+    sign_text(hud,title_glyphs_,U"游戏暂停",-.694f,.842f,.0044f,aspect,parchment);
+    hang_signs(hud,title_glyphs_,pause_signs_,MenuLayer::Pause,flow.pause_selection(),flow,mvp,aspect);
     std::ostringstream seed;
     seed << "SEED " << std::setw(8) << std::setfill('0') << game->seed()
          << "   RULES " << normal_rules_version;
-    append_text(hud,seed.str(),-.36f,-.315f,.0052f,ink);
+    rounded_panel(hud,.21f,-.925f,.745f,.125f,.038f,aspect,parchment);
+    append_text(hud,seed.str(),.248f,-.884f,.0049f,ink);
   } else if (finished) {
     append_text(hud,"FINAL SCORE",-.231f,.30f,.007f,ink);
     const std::string score = std::to_string(game->score());
@@ -1107,7 +1389,17 @@ void Renderer::draw_normal(const NormalFlow& flow, const Camera& camera, int wid
   gl_.uniform1(terrain_rotation_, 0.0f);
   gl_.uniform3(terrain_offset_, 0, 0, 0);
   gl_.uniform3(terrain_tint_, 1, 1, 1);
+  if (opacity<1) {
+    gl_.enable(GL_BLEND);
+    gl_.blend_func(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA);
+    gl_.uniform1(terrain_opacity_,opacity);
+    gl_.uniform3(terrain_offset_,0,-.04f*(1-opacity),0);
+  }
   draw_mesh(hud_gpu_, false);
+  if (opacity<1) {
+    gl_.uniform1(terrain_opacity_,1);
+    gl_.disable(GL_BLEND);
+  }
   if (!award.vertices.empty()) {
     upload(award_gpu_,award);
     gl_.enable(GL_BLEND);

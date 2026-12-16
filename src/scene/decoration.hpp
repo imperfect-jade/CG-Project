@@ -13,6 +13,9 @@ DecorationPose decoration_pose(const Tile& tile);
 // Edge layouts face +X (edge 5) and are instantiated only on the lake side.
 const char* shoreline_layout(const Tile& tile, const PlacementScore& contacts, int edge);
 
-using DecorationMeshes = std::map<std::string, std::vector<TerrainVertex>>;
+struct DecorationMeshes {
+  std::map<std::string, std::vector<TerrainVertex>> tiles;
+  std::vector<TerrainVertex> village, duck;
+};
 DecorationMeshes build_decorations(const std::filesystem::path& layout, const ArtPack& pack,
                                    const ArtPack& defaults);

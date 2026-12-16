@@ -33,6 +33,8 @@ int stick_direction(float sx, float sy, float azimuth) {
 
 int main(int argc, char** argv) {
   const bool smoke = argc > 1 && std::strcmp(argv[1], "--smoke") == 0;
+  bool tour = argc > 1 && std::strcmp(argv[1], "--menu-demo") == 0;
+  float tour_time = 0;
   if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMECONTROLLER) != 0) {
     std::cerr << "SDL init: " << SDL_GetError() << '\n'; return 1;
   }
@@ -84,6 +86,7 @@ int main(int argc, char** argv) {
   AppState state;
   NormalFlow flow;
   Camera camera;
+  BoardEntrance entrance;
   std::array<HoldMotion, 4> camera_holds;
   float cursor_repeat = 0.0f;
   float award_time = 0.0f;
@@ -118,6 +121,7 @@ int main(int argc, char** argv) {
       if (before != Screen::Normal && state.screen == Screen::Normal) enter_normal();
       return;
     }
+    const bool choosing=flow.choosing_game();
     if (flow.page() == NormalPage::Entry) {
       std::uint32_t seed = 0;
       if (flow.entry_selection() == (flow.game() ? 1 : 0)) {
@@ -125,19 +129,20 @@ int main(int argc, char** argv) {
         seed = source() % 100000000U;
       }
       flow.entry_confirm(seed);
-      if (flow.page() == NormalPage::Playing) camera = {};
     } else if (flow.page() == NormalPage::SeedEntry) {
       flow.seed_confirm();
-      camera = {};
     } else if (flow.page() == NormalPage::ConfirmNew) {
       flow.confirm_new();
-      camera = {};
     } else if (flow.page() == NormalPage::Playing) {
       place();
     }
     else if (flow.page() == NormalPage::Paused) {
       if (flow.pause_confirm()) state.apply(Action::Back);
     } else flow.back();
+    if (choosing && flow.page()==NormalPage::Playing) {
+      camera={};
+      entrance.time=0;
+    }
   };
   auto direction_key = [&](int horizontal, int vertical) {
     if (state.screen == Screen::Music) {
@@ -159,7 +164,10 @@ int main(int argc, char** argv) {
       case NormalPage::Entry: if (vertical) flow.entry_move(vertical > 0 ? -1 : 1); break;
       case NormalPage::SeedEntry:
         if (horizontal) flow.seed_move_digit(horizontal);
-        if (vertical) flow.seed_change_digit(vertical > 0 ? 1 : -1);
+        if (vertical) {
+          flow.seed_change_digit(vertical > 0 ? 1 : -1);
+          music.rustle();
+        }
         break;
       case NormalPage::Paused: if (vertical) flow.pause_move(vertical > 0 ? -1 : 1); break;
       case NormalPage::ConfirmNew: break;
@@ -177,9 +185,27 @@ int main(int argc, char** argv) {
   while (state.screen != Screen::Quit) {
     rumble.update();
     music.update();
+    const int previous_selection=state.selection;
+    const auto previous_screen=state.screen;
+    const auto previous_page=flow.page();
+    const int previous_item=state.settings_selection;
+    const int previous_entry=flow.entry_selection();
+    const int previous_pause=flow.pause_selection();
+    const int previous_digit=flow.seed_digit_index();
+    const bool in_flight=entrance.active();
     SDL_Event event;
     while (SDL_PollEvent(&event)) {
+      if (event.type == SDL_KEYDOWN || event.type == SDL_CONTROLLERBUTTONDOWN) tour = false;
       if (event.type == SDL_QUIT) state.screen = Screen::Quit;
+      if (in_flight || entrance.active()) {
+        if (event.type==SDL_KEYDOWN && !event.key.repeat &&
+            (event.key.keysym.sym==SDLK_RETURN || event.key.keysym.sym==SDLK_SPACE ||
+             event.key.keysym.sym==SDLK_ESCAPE)) entrance={};
+        if (event.type==SDL_CONTROLLERBUTTONDOWN &&
+            (event.cbutton.button==SDL_CONTROLLER_BUTTON_A ||
+             event.cbutton.button==SDL_CONTROLLER_BUTTON_B)) entrance={};
+        continue;
+      }
       if (event.type == SDL_KEYDOWN && !event.key.repeat) {
         switch (event.key.keysym.sym) {
           case SDLK_UP: direction_key(0, 1); break;
@@ -225,8 +251,24 @@ int main(int argc, char** argv) {
     const Uint32 tick = SDL_GetTicks();
     const float seconds = std::fmin((tick - last_tick) * 0.001f, 0.05f);
     last_tick = tick;
+    if (tour) {
+      tour_time += seconds;
+      if (tour_time >= 3.f) {
+        tour_time = 0;
+        state.apply(Action::Right);
+      }
+    }
+    if (state.selection!=previous_selection || state.settings_selection!=previous_item ||
+        (state.screen==Screen::Normal && flow.page()==NormalPage::Paused &&
+         (previous_page!=flow.page() || previous_pause!=flow.pause_selection())) ||
+        (previous_screen!=state.screen && (state.screen==Screen::Settings || state.screen==Screen::Menu)) ||
+        (state.screen==Screen::Normal && flow.choosing_game() &&
+         (previous_screen!=state.screen || flow.page()!=previous_page ||
+          flow.entry_selection()!=previous_entry || flow.seed_digit_index()!=previous_digit)))
+      music.rustle();
+    entrance.advance(seconds);
     award_time = std::fmax(0.0f, award_time - seconds);
-    if (state.screen == Screen::Normal && flow.page() == NormalPage::Playing) {
+    if (!entrance.active() && state.screen == Screen::Normal && flow.page() == NormalPage::Playing) {
       const Uint8* keys = SDL_GetKeyboardState(nullptr);
       auto held = [&](SDL_Scancode key, SDL_GameControllerButton button) {
         return keys[key] || (controller && SDL_GameControllerGetButton(controller, button));
@@ -265,7 +307,7 @@ int main(int argc, char** argv) {
     }
     int width, height;
     SDL_GL_GetDrawableSize(window, &width, &height);
-    renderer.draw(state, flow, camera, width, height, award_time, music);
+    renderer.draw(state, flow, camera, width, height, award_time, music, seconds, entrance);
     if (smoke && get_error && get_error() != GL_NO_ERROR) {
       std::cerr << "GLES draw error\n"; result = 1; state.screen = Screen::Quit;
     }
@@ -273,11 +315,16 @@ int main(int argc, char** argv) {
     if (smoke) {
       ++frames;
       if (frames == 1) confirm();
-      if (frames == 2) flow.entry_confirm(12345678);
-      if (frames >= 3 && frames <= 6) place();
-      if (frames == 8) back();
-      if (frames == 9) { flow.pause_move(1); if (flow.pause_confirm()) state.apply(Action::Back); }
-      if (frames >= 10) state.screen = Screen::Quit;
+      if (frames == 2) { flow.entry_confirm(12345678); entrance.time=0; }
+      // Sample the window, rising camera and HUD before exercising placement.
+      if (frames == 3) entrance.time=.9f;
+      if (frames == 4) entrance.time=1.6f;
+      if (frames == 5) entrance.time=2.2f;
+      if (frames == 6) entrance={};
+      if (frames >= 7 && frames <= 10) place();
+      if (frames == 12) back();
+      if (frames == 13) { flow.pause_move(1); confirm(); }
+      if (frames >= 14) state.screen = Screen::Quit;
     }
   }
   music.close();

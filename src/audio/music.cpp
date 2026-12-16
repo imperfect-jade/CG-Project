@@ -5,6 +5,51 @@
 #include <cstring>
 #include <fstream>
 #include <iomanip>
+#include <cmath>
+#include <cstdint>
+
+bool Music::open_audio(int rate, int channels) {
+  if (!(SDL_WasInit(SDL_INIT_AUDIO) & SDL_INIT_AUDIO) && SDL_InitSubSystem(SDL_INIT_AUDIO)!=0)
+    return false;
+  SDL_AudioSpec spec{};
+  spec.freq=rate;
+  spec.channels=static_cast<Uint8>(channels);
+  spec.format=AUDIO_S16SYS;
+  spec.samples=1024;
+  spec.callback=fill;
+  spec.userdata=this;
+  device_=SDL_OpenAudioDevice(nullptr,0,&spec,nullptr,0);
+  if (!device_) return false;
+
+  // A pair of short, band-limited noise bursts: paper sliding and settling.
+  std::uint32_t seed=721;
+  float low=0, high=0;
+  paper_.clear();
+  for (int frame=0;frame<rate/5;++frame) {
+    seed=1664525u*seed+1013904223u;
+    const float noise=(seed>>8)/8388608.f-1;
+    low+=std::min(1.f,3500.f/rate)*(noise-low);
+    high+=std::min(1.f,22000.f/rate)*(noise-high);
+    const float t=static_cast<float>(frame)/rate;
+    const float a=(t-.045f)/.030f, b=(t-.123f)/.029f;
+    const float envelope=std::min(1.f,t*110)*(std::exp(-a*a)+.52f*std::exp(-b*b));
+    const auto sample=static_cast<Sint16>(6000*(high-low)*envelope);
+    paper_.insert(paper_.end(),channels,sample);
+  }
+  paper_position_=paper_.size();
+  return true;
+}
+
+void Music::rustle() {
+  if (!enabled_) return;
+  if (!device_) {
+    if (!open_audio(44100,2)) return;
+    SDL_PauseAudioDevice(device_,0);
+  }
+  SDL_LockAudioDevice(device_);
+  paper_position_=0;
+  SDL_UnlockAudioDevice(device_);
+}
 
 void Music::init(const std::filesystem::path& assets) {
   preference_ = assets.parent_path()/"music_enabled.txt";
@@ -26,21 +71,21 @@ void Music::init(const std::filesystem::path& assets) {
 
 void SDLCALL Music::fill(void* user, Uint8* buffer, int bytes) {
   auto& music = *static_cast<Music*>(user);
-  const int stride = music.decoder_.channels * sizeof(drmp3_int16);
-  const int frames = bytes / stride;
-  const auto read = drmp3_read_pcm_frames_s16(&music.decoder_,frames,reinterpret_cast<drmp3_int16*>(buffer));
-  const auto used = read * stride;
-  std::memset(buffer + used,0,bytes-used);
-  if (read == 0) music.ended_ = true;
+  std::memset(buffer,0,bytes);
+  auto* samples=reinterpret_cast<Sint16*>(buffer);
+  if (music.current_>=0) {
+    const int frames=bytes/(music.decoder_.channels*sizeof(Sint16));
+    if (!drmp3_read_pcm_frames_s16(&music.decoder_,frames,samples)) music.ended_=true;
+  }
+  const auto count=std::min(bytes/sizeof(Sint16),music.paper_.size()-music.paper_position_);
+  for (size_t i=0;i<count;++i) {
+    const int value=samples[i]+music.paper_[music.paper_position_++];
+    samples[i]=static_cast<Sint16>(std::clamp(value,-32768,32767));
+  }
 }
 
 void Music::play_next() {
   if (tracks_.empty()) { status_ = "NO MP3 FILES"; return; }
-  if (!(SDL_WasInit(SDL_INIT_AUDIO) & SDL_INIT_AUDIO) && SDL_InitSubSystem(SDL_INIT_AUDIO)!=0) {
-    SDL_Log("Music: %s",SDL_GetError());
-    status_ = "AUDIO UNAVAILABLE";
-    return;
-  }
   for (size_t attempt=0; attempt<tracks_.size(); ++attempt) {
     const auto index = next_;
     next_ = (next_+1)%tracks_.size();
@@ -51,15 +96,7 @@ void Music::play_next() {
     const bool valid = drmp3_init_file(&decoder_,path.c_str(),nullptr);
 #endif
     if (!valid) { SDL_Log("Unreadable MP3: %s",path.u8string().c_str()); continue; }
-    SDL_AudioSpec spec{};
-    spec.freq = decoder_.sampleRate;
-    spec.channels = static_cast<Uint8>(decoder_.channels);
-    spec.format = AUDIO_S16SYS;
-    spec.samples = 1024;
-    spec.callback = fill;
-    spec.userdata = this;
-    device_ = SDL_OpenAudioDevice(nullptr,0,&spec,nullptr,0);
-    if (!device_) {
+    if (!open_audio(decoder_.sampleRate,decoder_.channels)) {
       drmp3_uninit(&decoder_);
       SDL_Log("Music: %s",SDL_GetError());
       status_ = "AUDIO UNAVAILABLE";
@@ -77,7 +114,7 @@ void Music::close() {
   if (device_) {
     SDL_CloseAudioDevice(device_);
     device_ = 0;
-    drmp3_uninit(&decoder_);
+    if (current_>=0) drmp3_uninit(&decoder_);
   }
   current_ = -1;
   ended_ = false;

@@ -35,30 +35,32 @@ DecorationMeshes build_decorations(const std::filesystem::path& layout, const Ar
     models.emplace(slot,read_obj_model(source.models.at(slot),source.directory));
   };
   for (const auto& entry : pack.models) load_model(entry.first,pack);
+  auto place = [&](std::vector<TerrainVertex>& vertices, const std::string& slot,
+                   float x, float y, float z, float scale, float yaw) {
+    if (!models.count(slot)) {
+      if (!defaults.models.count(slot)) throw std::runtime_error("Missing model slot: " + slot);
+      load_model(slot,defaults);
+    }
+    const float c=std::cos(yaw), s=std::sin(yaw);
+    for (const auto& v : models.at(slot)) {
+      const auto& p=v.position;
+      const auto& n=v.normal;
+      vertices.push_back({{x+scale*(c*p[0]-s*p[2]), y+scale*p[1], z+scale*(s*p[0]+c*p[2])},
+                          {}, {c*n[0]-s*n[2], n[1], s*n[0]+c*n[2]},
+                          {v.color[0],v.color[1],v.color[2]}});
+    }
+  };
   DecorationMeshes meshes;
   auto assemble = [&](const std::string& key, const picojson::value& instances) {
     if (!instances.is<picojson::array>()) throw std::runtime_error("Invalid decoration list");
-    auto& vertices = meshes[key];
+    auto& vertices = meshes.tiles[key];
     for (const auto& prop : instances.get<picojson::array>()) {
       if (!prop.is<picojson::array>() || prop.get<picojson::array>().size()!=5 ||
           !prop.get(0).is<std::string>()) throw std::runtime_error("Invalid decoration instance");
       for (int i=1; i<=4; ++i)
         if (!prop.get(i).is<double>()) throw std::runtime_error("Invalid decoration transform");
-      const auto& slot=prop.get(0).get<std::string>();
-      if (!models.count(slot)) {
-        if (!defaults.models.count(slot)) throw std::runtime_error("Missing model slot: " + slot);
-        load_model(slot,defaults);
-      }
-      const float x=prop.get(1).get<double>(), z=prop.get(2).get<double>();
-      const float scale=prop.get(3).get<double>(), yaw=prop.get(4).get<double>();
-      const float c=std::cos(yaw), s=std::sin(yaw);
-      for (const auto& v : models.at(slot)) {
-        const auto& p=v.position;
-        const auto& n=v.normal;
-        vertices.push_back({{x+scale*(c*p[0]-s*p[2]), .14f+scale*p[1], z+scale*(s*p[0]+c*p[2])},
-                            {}, {c*n[0]-s*n[2], n[1], s*n[0]+c*n[2]},
-                            {v.color[0],v.color[1],v.color[2]}});
-      }
+      place(vertices,prop.get(0).get<std::string>(),prop.get(1).get<double>(),.14f,
+            prop.get(2).get<double>(),prop.get(3).get<double>(),prop.get(4).get<double>());
     }
   };
   for (const auto& entry : document.get("templates").get<picojson::object>()) {
@@ -68,5 +70,26 @@ DecorationMeshes build_decorations(const std::filesystem::path& layout, const Ar
   const auto& shores = document.get("shorelines");
   if (!shores.is<picojson::object>()) throw std::runtime_error("Missing shoreline layouts");
   for (const auto* key : {"lake_mouth","lake_bank"}) assemble(key,shores.get(key));
+  // One continuous diorama. Keep the approach from +Z clear for the camera.
+  auto& village = meshes.village;
+  place(village,"building.cottage",0,0,0,1,0);
+  place(village,"building.farmhouse",.91f,0,-.04f,1,.35f);
+  place(village,"building.cottage",-.84f,0,.06f,.88f,-.65f);
+  place(village,"building.cottage",.49f,0,-.82f,.82f,.32f);
+  place(village,"tree.broadleaf",-.39f,0,-.27f,1.18f,0);
+  place(village,"tree.broadleaf_alt",.41f,0,-.34f,1.08f,.25f);
+  place(village,"tree.broadleaf_alt",-1.12f,0,-.16f,.93f,1);
+  place(village,"tree.broadleaf",1.19f,0,.15f,.89f,2);
+  place(village,"tree.conifer",-.39f,0,-.82f,1.17f,0);
+  place(village,"tree.conifer",-.66f,0,-.72f,.8f,0);
+  place(village,"tree.conifer",.13f,0,-.70f,.72f,0);
+  place(village,"tree.broadleaf_alt",-.69f,0,.73f,.73f,2);
+  place(village,"animal.fawn",-.42f,0,.83f,.7f,.6f);
+  place(village,"ground.wildflowers",.28f,0,.17f,.85f,-.4f);
+  place(village,"ground.flowers",-.22f,0,.19f,1,.7f);
+  place(village,"ground.wildflowers",.46f,0,.65f,1.2f,.7f);
+  place(village,"ground.flowers",.28f,0,.88f,1.2f,.3f);
+  place(village,"ground.wildflowers",-.23f,0,.65f,1,.4f);
+  place(meshes.duck,"animal.duckling",0,0,0,.38f,0);
   return meshes;
 }

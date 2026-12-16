@@ -40,7 +40,7 @@
 ctest --test-dir build\windows --output-on-failure
 ```
 
-首次构建会下载 SDL2 2.30.8 到 Git 忽略的 `third_party/`；已有同名压缩包时直接使用。CMake 将 `SDL2.dll` 与所需 MinGW 运行库复制到程序运行目录。菜单用左右键选择、Enter/空格进入、Esc 返回或退出。Normal 入口可继续本次运行中的对局、随机新局或逐位输入 8 位种子；覆盖已有对局前需确认。键盘操作为 WASD 平移、IJKL 逐格选位、方向键缩放与旋转镜头、Q/E 旋转地块、Y 切换任务标记高亮、Enter/空格放置、Esc 暂停/返回；方向键短按一步，长按连续变化。`hexhaven.exe --smoke` 绘制十帧后退出，供启动检查使用。
+首次构建会下载 SDL2 2.30.8 到 Git 忽略的 `third_party/`；已有同名压缩包时直接使用。CMake 将 `SDL2.dll` 与所需 MinGW 运行库复制到程序运行目录。菜单用左右键选择、Enter/空格进入、Esc 返回或退出。Normal 入口可继续本次运行中的对局、随机新局或逐位输入 8 位种子；覆盖已有对局前需确认。键盘操作为 WASD 平移、IJKL 逐格选位、方向键缩放与旋转镜头、Q/E 旋转地块、Y 切换任务标记高亮、Enter/空格放置、Esc 暂停/返回；方向键短按一步，长按连续变化。`hexhaven.exe --smoke` 绘制 14 帧，检查菜单、穿窗进场、棋盘和暂停流程后退出。使用 `hexhaven.exe --menu-demo` 可自动巡览四个主菜单镜头，按键后转为手动操作。
 
 ## 掌机构建与部署
 
