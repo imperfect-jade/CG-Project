@@ -115,6 +115,11 @@ int main() {
     const float z = view[2]*p[0]+view[6]*(p[1]+.06f)+view[10]*p[2]+view[14];
     assert(2.55f*top < -z);
   }
+  MenuScene valley_menu;
+  const auto sill=valley_menu.advance(0,2.f,MenuLayer::Main,0,true);
+  assert(std::abs(sill.duck[0]-.067f)<.0001f);
+  const auto ridge=valley_menu.advance(2,2.f,MenuLayer::Main,0,true);
+  assert(std::abs(ridge.duck[1]-.371f)<.0001f);
   const auto ground = menu_ground();
   for (const auto& group : ground.indices)
     for (auto index : group) assert(index < ground.vertices.size());

@@ -21,7 +21,7 @@ struct MenuPose {
 class MenuScene {
  public:
   MenuScene();
-  MenuShot advance(int selection, float seconds, MenuLayer layer=MenuLayer::Main, int item=0);
+  MenuShot advance(int selection, float seconds, MenuLayer layer=MenuLayer::Main, int item=0, bool valley=false);
   float reveal(int row=0) const;
   float focus(int row) const;
   float swing() const;

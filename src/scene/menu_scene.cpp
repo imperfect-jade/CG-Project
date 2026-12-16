@@ -58,7 +58,7 @@ float MenuScene::swing() const {
   return std::sin(21*item_time_)*std::exp(-7*item_time_);
 }
 
-MenuShot MenuScene::advance(int selection, float seconds, MenuLayer layer, int item) {
+MenuShot MenuScene::advance(int selection, float seconds, MenuLayer layer, int item, bool valley) {
   const bool new_pose=layer!=layer_ ||
       (item!=item_ && (layer==MenuLayer::Door || layer==MenuLayer::Roof));
   if (new_pose && layer!=MenuLayer::Main) {
@@ -110,7 +110,10 @@ MenuShot MenuScene::advance(int selection, float seconds, MenuLayer layer, int i
       if (i==selection) lift_[i]+=.18f*std::sin(pi*ramp(time_,.10f,.34f));
     }
   }
-  const auto& end = shots[selection];
+  auto end = shots[selection];
+  // Interpolate to the actual sill and ridge of the rose cottage.
+  if (valley && selection==0) end.duck={.067f,.085f,.173f};
+  if (valley && selection==2) end.duck[1]=.371f;
   // Give the farewell a close-up before pulling back to the full village.
   const float pause = selection == 3 ? .46f : 0;
   const float duration = start_.camera.distance > 2 || selection == 3 ? 1.15f : .84f;

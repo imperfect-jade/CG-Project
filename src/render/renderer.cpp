@@ -872,16 +872,9 @@ void Renderer::draw_menu(const AppState& state, const NormalFlow& flow, int widt
     case Screen::Materials: layer=MenuLayer::Materials; break;
     default: break;
   }
-  auto shot=menu_.advance(selection,seconds,layer,item);
   const bool valley = packs_[active_pack_].id=="valley" ||
                       !packs_[active_pack_].models.count("building.cottage");
-  if (valley && selection==0) {
-    const float t=menu_.progress();
-    const float weight=t*t*(3-2*t);
-    shot.duck[0]-=.021f*weight;
-    shot.duck[1]-=.013f*weight;
-    shot.duck[2]+=.003f*weight;
-  }
+  auto shot=menu_.advance(selection,seconds,layer,item,valley);
   if (entrance.active()) entrance.approach(shot,valley);
   const float aspect=static_cast<float>(width)/height;
   gl_.viewport(0,0,width,height);
