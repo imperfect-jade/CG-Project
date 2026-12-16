@@ -1,5 +1,6 @@
 #pragma once
 #include "game/session.hpp"
+#include "game/deck_snapshot.hpp"
 #include "scene/lighting.hpp"
 #include "scene/scene_object.hpp"
 #include <filesystem>
@@ -44,6 +45,7 @@ struct Creative {
   bool can_move_cursor() const { return panel==BuildPanel::Map || panel==BuildPanel::Move; }
   const Tile& preview() const;
   std::vector<PlacedTile> preview_board() const;
+  DeckSnapshot deck_snapshot() const { return build_deck_snapshot(board); }
   BuildTool tool = BuildTool::Copy;
   BuildTool first_tool() const { return placed_at_cursor()?BuildTool::Copy:BuildTool::Undo; }
   bool enabled(BuildTool action) const;

@@ -19,7 +19,7 @@ endif()
 add_library(hexhaven_core src/assets/art_pack.cpp src/io/obj_model.cpp src/io/player_profile.cpp
   src/scene/decoration.cpp src/scene/hex_mesh.cpp src/scene/terrain_mesh.cpp src/scene/scene_object.cpp src/scene/primitive.cpp
   src/scene/river_mesh.cpp src/scene/camera.cpp
-  src/game/landmarks.cpp src/game/rules.cpp src/game/river.cpp src/game/session.cpp
+  src/game/landmarks.cpp src/game/rules.cpp src/game/river.cpp src/game/session.cpp src/game/deck_snapshot.cpp
   src/app/app_state.cpp src/app/creative.cpp src/app/normal_flow.cpp)
 target_include_directories(hexhaven_core PUBLIC src PRIVATE third_party)
 target_sources(hexhaven_core PRIVATE src/scene/menu_scene.cpp)
@@ -148,4 +148,10 @@ if(BUILD_TESTING)
     copy_mingw_runtime(test_creative_river)
   endif()
   add_test(NAME creative_river COMMAND test_creative_river)
+  add_executable(test_deck_snapshot tests/test_deck_snapshot.cpp)
+  target_link_libraries(test_deck_snapshot PRIVATE hexhaven_core)
+  if(MINGW)
+    copy_mingw_runtime(test_deck_snapshot)
+  endif()
+  add_test(NAME deck_snapshot COMMAND test_deck_snapshot)
 endif()
