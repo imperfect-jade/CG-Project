@@ -7,8 +7,31 @@ void AppState::move_collection(int horizontal, int vertical) {
   else collection_selection = (collection_selection - 2 * vertical + count) % count;
 }
 
+void AppState::move_creative_cursor(int direction) {
+  const auto step = hex_neighbors[direction];
+  creative_cursor.q += step.q;
+  creative_cursor.r += step.r;
+}
+
 void AppState::apply(Action action) {
   if (screen == Screen::Quit) return;
+  if (screen == Screen::Editor) {
+    if (action == Action::Back) screen = creative_selection ? Screen::Worlds : Screen::Creative;
+    return;
+  }
+  if (screen == Screen::Creative || screen == Screen::Worlds) {
+    if (action == Action::Back) {
+      screen = screen == Screen::Worlds ? Screen::Creative : Screen::Menu;
+    } else if (action == Action::Confirm) {
+      if (screen == Screen::Creative && creative_selection == 1) screen = Screen::Worlds;
+      else {
+        creative_cursor = {};
+        show_grid = true;
+        screen = Screen::Editor;
+      }
+    } else if (screen == Screen::Creative) creative_selection ^= 1;
+    return;
+  }
   if (screen == Screen::Settings) {
     if (action == Action::Left) settings_selection = (settings_selection + 2) % 3;
     if (action == Action::Right) settings_selection = (settings_selection + 1) % 3;
@@ -29,6 +52,7 @@ void AppState::apply(Action action) {
   if (action == Action::Right) selection = (selection + 1) % 5;
   if (action == Action::Back) screen = Screen::Quit;
   if (action == Action::Confirm) {
+    creative_selection = 0;
     screen = selection == 0 ? Screen::Normal
            : selection == 1 ? Screen::Creative : selection == 2 ? Screen::Settings
            : selection == 3 ? Screen::Collection : Screen::Quit;

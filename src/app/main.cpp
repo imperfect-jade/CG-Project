@@ -4,7 +4,6 @@
 #include "hold_motion.hpp"
 #include "reward_rumble.hpp"
 #include "render/renderer.hpp"
-#include "scene/hex_mesh.hpp"
 #include "scene/camera.hpp"
 #include <SDL.h>
 #include "render/gles.hpp"
@@ -71,7 +70,7 @@ int main(int argc, char** argv) {
   SDL_free(base);
   Renderer renderer;
   std::string error;
-  if (!renderer.init(make_hex_prism(1.0f, 0.28f), assets, error)) {
+  if (!renderer.init(assets, error)) {
     std::cerr << "Renderer: " << error << '\n';
     SDL_GL_DeleteContext(context); SDL_DestroyWindow(window); SDL_Quit(); return 1;
   }
@@ -94,6 +93,10 @@ int main(int argc, char** argv) {
   bool cursor_held = false;
   auto enter_normal = [&] {
     flow.enter(); camera = {}; camera_holds = {}; cursor_held = false; award_time = 0.0f;
+  };
+  auto center_editor = [&] {
+    const auto cell = state.creative_cursor;
+    camera.target = {1.7320508f*(cell.q+.5f*cell.r),0,1.5f*cell.r};
   };
   auto back = [&] {
     if (state.screen != Screen::Normal) { state.apply(Action::Back); return; }
@@ -119,6 +122,15 @@ int main(int argc, char** argv) {
     if (state.screen != Screen::Normal) {
       const Screen before = state.screen;
       state.apply(Action::Confirm);
+      if (state.screen == Screen::Editor) {
+        if (before != Screen::Editor) {
+          camera = {};
+          camera.distance = 10.f;
+          camera_holds = {};
+          cursor_held = false;
+        }
+        center_editor();
+      }
       if (state.screen == Screen::Materials) renderer.enter_materials();
       if (before != Screen::Normal && state.screen == Screen::Normal) enter_normal();
       return;
@@ -146,7 +158,20 @@ int main(int argc, char** argv) {
       entrance.time=0;
     }
   };
+  auto toggle_overlay = [&] {
+    if (state.screen == Screen::Editor) state.show_grid = !state.show_grid;
+    else if (state.screen == Screen::Normal && flow.page() == NormalPage::Playing)
+      flow.game()->toggle_task_highlight();
+  };
   auto direction_key = [&](int horizontal, int vertical) {
+    if (state.screen == Screen::Editor ||
+        (state.screen == Screen::Normal && flow.page() == NormalPage::Playing)) {
+      if (vertical > 0) camera_holds[0].press();
+      if (vertical < 0) camera_holds[1].press();
+      if (horizontal < 0) camera_holds[2].press();
+      if (horizontal > 0) camera_holds[3].press();
+      return;
+    }
     if (state.screen == Screen::Collection) {
       state.move_collection(horizontal,vertical);
       return;
@@ -156,7 +181,7 @@ int main(int argc, char** argv) {
       state.music_row = (state.music_row + (horizontal ? horizontal : -vertical) + rows) % rows;
       return;
     }
-    if (state.screen == Screen::Settings) {
+    if (state.screen == Screen::Settings || state.screen == Screen::Creative) {
       const int step = horizontal ? horizontal : -vertical;
       state.apply(step < 0 ? Action::Left : Action::Right);
       return;
@@ -178,11 +203,6 @@ int main(int argc, char** argv) {
       case NormalPage::Paused: if (vertical) flow.pause_move(vertical > 0 ? -1 : 1); break;
       case NormalPage::ConfirmNew: break;
       case NormalPage::Playing:
-        if (vertical > 0) camera_holds[0].press();
-        if (vertical < 0) camera_holds[1].press();
-        if (horizontal < 0) camera_holds[2].press();
-        if (horizontal > 0) camera_holds[3].press();
-        break;
       case NormalPage::Finished: break;
     }
   };
@@ -194,6 +214,7 @@ int main(int argc, char** argv) {
     const int previous_selection=state.selection;
     const auto previous_screen=state.screen;
     const auto previous_page=flow.page();
+    const int previous_creative=state.creative_selection;
     const int previous_collection=state.collection_selection;
     const int previous_item=state.settings_selection;
     const int previous_entry=flow.entry_selection();
@@ -221,7 +242,7 @@ int main(int argc, char** argv) {
           case SDLK_RIGHT: direction_key(1, 0); break;
           case SDLK_q: if (state.screen == Screen::Normal && flow.page() == NormalPage::Playing) flow.game()->rotate(1); break;
           case SDLK_e: if (state.screen == Screen::Normal && flow.page() == NormalPage::Playing) flow.game()->rotate(-1); break;
-          case SDLK_y: if (state.screen == Screen::Normal && flow.page() == NormalPage::Playing) flow.game()->toggle_task_highlight(); break;
+          case SDLK_y: toggle_overlay(); break;
           case SDLK_RETURN: case SDLK_SPACE: confirm(); break;
           case SDLK_ESCAPE: back(); break;
           default: break;
@@ -234,8 +255,7 @@ int main(int argc, char** argv) {
         if (physical_a) confirm();
         else if (physical_b || button == SDL_CONTROLLER_BUTTON_BACK || button == SDL_CONTROLLER_BUTTON_START) back();
         else if (button == (trimui_buttons ? SDL_CONTROLLER_BUTTON_X : SDL_CONTROLLER_BUTTON_Y)) {
-          if (state.screen == Screen::Normal && flow.page() == NormalPage::Playing)
-            flow.game()->toggle_task_highlight();
+          toggle_overlay();
         }
         else {
           switch (button) {
@@ -265,7 +285,9 @@ int main(int argc, char** argv) {
         state.apply(Action::Right);
       }
     }
-    if (state.collection_selection!=previous_collection || state.selection!=previous_selection || state.settings_selection!=previous_item ||
+    if (previous_creative!=state.creative_selection ||
+        (previous_screen!=state.screen && state.screen==Screen::Creative) ||
+        state.collection_selection!=previous_collection || state.selection!=previous_selection || state.settings_selection!=previous_item ||
         (state.screen==Screen::Normal && flow.page()==NormalPage::Paused &&
          (previous_page!=flow.page() || previous_pause!=flow.pause_selection())) ||
         (previous_screen!=state.screen && (state.screen==Screen::Settings || state.screen==Screen::Collection || state.screen==Screen::Menu)) ||
@@ -275,8 +297,9 @@ int main(int argc, char** argv) {
       music.rustle();
     entrance.advance(seconds);
     award_time = std::fmax(0.0f, award_time - seconds);
-    if (!entrance.active() && state.screen == Screen::Normal && flow.page() == NormalPage::Playing) {
-      flow.advance_notice(seconds);
+    const bool editing = state.screen == Screen::Editor;
+    if (editing || (!entrance.active() && state.screen == Screen::Normal && flow.page() == NormalPage::Playing)) {
+      if (!editing) flow.advance_notice(seconds);
       const Uint8* keys = SDL_GetKeyboardState(nullptr);
       auto held = [&](SDL_Scancode key, SDL_GameControllerButton button) {
         return keys[key] || (controller && SDL_GameControllerGetButton(controller, button));
@@ -303,11 +326,18 @@ int main(int argc, char** argv) {
       }
       const float pan_length = std::sqrt(right * right + forward * forward);
       if (pan_length > 1.0f) { right /= pan_length; forward /= pan_length; }
-      camera.pan(right, forward, seconds, flow.game()->board());
+      if (editing) camera.pan(right, forward, seconds, {});
+      else camera.pan(right, forward, seconds, flow.game()->board());
       if (cursor_x * cursor_x + cursor_y * cursor_y > 0.20f) {
         cursor_repeat -= seconds;
         if (!cursor_held || cursor_repeat <= 0.0f) {
-          flow.game()->move_cursor(stick_direction(cursor_x, cursor_y, camera.azimuth));
+          const int direction = stick_direction(cursor_x, cursor_y, camera.azimuth);
+          if (editing) {
+            state.move_creative_cursor(direction);
+            const auto cell = state.creative_cursor;
+            if (std::hypot(1.7320508f*(cell.q+.5f*cell.r)-camera.target[0],
+                           1.5f*cell.r-camera.target[2]) > .35f*camera.distance) center_editor();
+          } else flow.game()->move_cursor(direction);
           cursor_repeat = cursor_held ? 0.16f : 0.32f;
           cursor_held = true;
         }
@@ -332,7 +362,12 @@ int main(int argc, char** argv) {
       if (frames >= 7 && frames <= 10) place();
       if (frames == 12) back();
       if (frames == 13) { flow.pause_move(1); confirm(); }
-      if (frames >= 14) state.screen = Screen::Quit;
+      if (frames == 14) { direction_key(1,0); confirm(); }
+      if (frames == 15) confirm();
+      if (frames == 16) { state.move_creative_cursor(0); toggle_overlay(); }
+      if (frames == 17) { back(); direction_key(0,-1); confirm(); }
+      if (frames == 18) confirm();
+      if (frames >= 19) state.screen = Screen::Quit;
     }
   }
   music.close();

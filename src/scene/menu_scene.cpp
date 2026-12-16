@@ -31,6 +31,7 @@ MenuPose composition(MenuLayer layer, int item) {
     {{{-.049f,.382f,.007f},-1.06f,.426f},-.11f,-3.16f,-.46f,.49f,.020f}
   };
   switch (layer) {
+    case MenuLayer::Lawn: return {{{.045f,.083f,.42f},-.40f,.84f},.52f,-1.17f,-.46f,.50f,.025f};
     case MenuLayer::Door: return door[item];
     case MenuLayer::Roof: return roof[item];
     case MenuLayer::Seed: return {{{.021f,.123f,.153f},.12f,.310f},.07f,-2.76f,-.45f,.48f,.030f};
@@ -159,7 +160,7 @@ MenuShot MenuScene::advance(int selection, float seconds, MenuLayer layer, int i
     current_.facing += .27f*std::sin(time_*3)*u;
   }
   MenuShot framed=current_;
-  if (open_>0 && (selection==0 || selection==2)) {
+  if (open_>0 && (selection==0 || selection==1 || selection==2)) {
     const float weight=opening();
     const Camera& close=pose_.camera;
     auto& camera=framed.camera;

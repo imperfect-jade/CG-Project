@@ -39,28 +39,6 @@ std::string read_file(const std::string& path) {
   return content.str();
 }
 
-void append_label(Mesh& mesh, const char* word, float center_x, float bottom_y, float pixel) {
-  const std::size_t length = std::char_traits<char>::length(word);
-  const float left = center_x - static_cast<float>(length * 6 - 1) * pixel * 0.5f;
-  for (std::size_t letter = 0; letter < length; ++letter) {
-    const auto rows = bitmap_glyph(word[letter]);
-    for (int row = 0; row < 7; ++row)
-      for (int col = 0; col < 5; ++col) {
-        if (rows[row][col] != '#') continue;
-        const float x = left + static_cast<float>(letter * 6 + col) * pixel;
-        const float y = bottom_y + static_cast<float>(6 - row) * pixel;
-        const auto start = static_cast<unsigned short>(mesh.vertices.size());
-        mesh.vertices.push_back({{x, y, 0}, {1, 1, 1}});
-        mesh.vertices.push_back({{x + pixel, y, 0}, {1, 1, 1}});
-        mesh.vertices.push_back({{x, y + pixel, 0}, {1, 1, 1}});
-        mesh.vertices.push_back({{x + pixel, y + pixel, 0}, {1, 1, 1}});
-        mesh.indices.insert(mesh.indices.end(), {start, static_cast<unsigned short>(start + 1),
-            static_cast<unsigned short>(start + 2), static_cast<unsigned short>(start + 1),
-            static_cast<unsigned short>(start + 3), static_cast<unsigned short>(start + 2)});
-      }
-  }
-}
-
 void append_text(TerrainMesh& mesh, const std::string& word, float x, float y,
                  float pixel, std::array<float, 3> color) {
   for (std::size_t letter = 0; letter < word.size(); ++letter) {
@@ -105,6 +83,29 @@ void append_surface_quad(TerrainMesh& mesh, const std::array<std::array<float, 3
   mesh.indices[4].insert(mesh.indices[4].end(), {base, static_cast<unsigned short>(base + 1),
       static_cast<unsigned short>(base + 2), static_cast<unsigned short>(base + 1),
       static_cast<unsigned short>(base + 3), static_cast<unsigned short>(base + 2)});
+}
+
+// The empty map uses only three reusable meshes, translated with the cursor.
+TerrainMesh grid_ring(int ring) {
+  TerrainMesh mesh;
+  for (int q=-ring; q<=ring; ++q) for (int r=-ring; r<=ring; ++r) {
+    if (std::max({std::abs(q),std::abs(r),std::abs(q+r)})!=ring) continue;
+    const float x=1.7320508f*(q+.5f*r), z=1.5f*r;
+    auto point=[&](int i,float radius) {
+      const float angle=(i+.5f)*1.04719755f;
+      return std::array<float,3>{x+radius*std::cos(angle),0,z+radius*std::sin(angle)};
+    };
+    for (int i=0;i<6;++i) {
+      const float inside=ring ? .926f : .88f;
+      append_surface_quad(mesh,{{point(i,inside),point(i+1,inside),point(i,.97f),point(i+1,.97f)}},
+                          ring ? std::array<float,3>{1,.98f,.86f} : std::array<float,3>{1,.79f,.29f});
+      if (!ring) {
+        append_surface_quad(mesh,{{point(i,0),point(i+1,0),point(i,inside),point(i+1,inside)}},
+                            {.13f,.35f,.31f});
+      }
+    }
+  }
+  return mesh;
 }
 
 void append_contact_markers(TerrainMesh& mesh, HexCoord coord, const PlacementScore& score,
@@ -207,7 +208,7 @@ void quest_badge(TerrainMesh& hud, float x, float y, float aspect, const Quest& 
 }
 }  // namespace
 
-bool Renderer::init(const Mesh& mesh, const std::string& asset_dir, std::string& error) {
+bool Renderer::init(const std::string& asset_dir, std::string& error) {
 #define LOAD(field, symbol) \
   gl_.field = reinterpret_cast<decltype(gl_.field)>(SDL_GL_GetProcAddress(#symbol)); \
   if (!gl_.field) { error = "Missing GLES function: " #symbol; return false; }
@@ -272,42 +273,7 @@ bool Renderer::init(const Mesh& mesh, const std::string& asset_dir, std::string&
     }
     return shader;
   };
-  const GLuint vertex = compile(GL_VERTEX_SHADER, "basic.vert");
-  if (!vertex) return false;
-  const GLuint fragment = compile(GL_FRAGMENT_SHADER, "basic.frag");
-  if (!fragment) { gl_.delete_shader(vertex); return false; }
-  program_ = gl_.create_program();
-  gl_.attach_shader(program_, vertex);
-  gl_.attach_shader(program_, fragment);
-  gl_.bind_attrib(program_, 0, "a_position");
-  gl_.bind_attrib(program_, 1, "a_color");
-  gl_.link_program(program_);
-  gl_.delete_shader(vertex);
-  gl_.delete_shader(fragment);
   GLint linked = 0;
-  gl_.get_program_iv(program_, GL_LINK_STATUS, &linked);
-  if (!linked) {
-    char log[1024]{};
-    gl_.get_program_log(program_, sizeof(log), nullptr, log);
-    error = std::string("Shader link: ") + log;
-    shutdown();
-    return false;
-  }
-  mvp_location_ = gl_.get_uniform(program_, "u_mvp");
-  offset_location_ = gl_.get_uniform(program_, "u_offset");
-  tint_location_ = gl_.get_uniform(program_, "u_tint");
-  rotation_location_ = gl_.get_uniform(program_, "u_rotation");
-  Mesh combined = mesh;
-  index_count_ = static_cast<GLsizei>(mesh.indices.size());
-  append_label(combined,"CREATIVE",0,-.59f,.0078f);
-  append_label(combined,"B BACK",0,-.84f,.010f);
-  creative_count_ = static_cast<GLsizei>(combined.indices.size()) - index_count_;
-  gl_.gen_buffers(1, &vertex_buffer_);
-  gl_.gen_buffers(1, &index_buffer_);
-  gl_.bind_buffer(GL_ARRAY_BUFFER, vertex_buffer_);
-  gl_.buffer_data(GL_ARRAY_BUFFER, combined.vertices.size() * sizeof(Vertex), combined.vertices.data(), GL_STATIC_DRAW);
-  gl_.bind_buffer(GL_ELEMENT_ARRAY_BUFFER, index_buffer_);
-  gl_.buffer_data(GL_ELEMENT_ARRAY_BUFFER, combined.indices.size() * sizeof(unsigned short), combined.indices.data(), GL_STATIC_DRAW);
   gl_.enable(GL_DEPTH_TEST);
   const GLuint terrain_vertex = compile(GL_VERTEX_SHADER, "terrain.vert");
   if (!terrain_vertex) return false;
@@ -359,6 +325,7 @@ bool Renderer::init(const Mesh& mesh, const std::string& asset_dir, std::string&
   quad.indices[0]={0,1,2,1,3,2};
   upload(backdrop_quad_,quad);
   upload(menu_ground_,menu_ground());
+  for (int i=0;i<3;++i) upload(grid_rings_[i],grid_ring(i));
   TerrainMesh sky;
   append_box(sky,-1,-1,2,2,{1.f,.91f,.74f});
   for (auto& v : sky.vertices) {
@@ -753,6 +720,7 @@ namespace {
 void hang_signs(TerrainMesh& mesh, const std::vector<unsigned char>& font,
                 const MenuScene& scene, MenuLayer layer, int item, const NormalFlow& flow,
                 const Matrix& mvp, float aspect) {
+  const bool lawn=layer==MenuLayer::Lawn;
   const bool roof=layer==MenuLayer::Roof;
   const bool paused=layer==MenuLayer::Pause;
   const bool seed=layer==MenuLayer::Seed, warning=layer==MenuLayer::Replace;
@@ -764,7 +732,7 @@ void hang_signs(TerrainMesh& mesh, const std::vector<unsigned char>& font,
   const float cx=paused ? base : std::clamp((mvp[0]*x+mvp[4]*y+mvp[8]*z+mvp[12])/w,base-.015f,base+.015f);
   const float top=paused ? pose.height : std::clamp((mvp[1]*x+mvp[5]*y+mvp[9]*z+mvp[13])/w,pose.height-.02f,pose.height+.02f);
   const Color brass{.99f,.73f,.29f}, wood{.38f,.23f,.14f}, gold{1,.86f,.51f};
-  const int count=roof?3:seed||warning||paused?2:flow.entry_count();
+  const int count=roof?3:lawn||seed||warning||paused?2:flow.entry_count();
   auto pin=[&](float u,float v,float size) {
     rounded_panel(mesh,u-size/aspect,v-size,2*size/aspect,2*size,size,aspect,wood);
     rounded_panel(mesh,u-.71f*size/aspect,v-.57f*size,1.42f*size/aspect,1.42f*size,size,aspect,brass);
@@ -816,6 +784,7 @@ void hang_signs(TerrainMesh& mesh, const std::vector<unsigned char>& font,
       if (seed) label=U"输入种子";
       else if (warning) label=i==0?U"将覆盖当前对局":U"确认开始新局";
       else if (paused) label=i==0?U"继续游戏":U"返回主菜单";
+      else if (lawn) label=i==0?U"新建世界":U"我的世界";
       else if (roof) label=settings[i];
       else label=options[i+3-count];
       sign_text(mesh,font,label,0,.005f,warning?.0052f:.0055f+lift*.0006f,aspect,print);
@@ -960,6 +929,8 @@ void Renderer::draw_menu(const AppState& state, const NormalFlow& flow, int widt
       else if (flow.page()==NormalPage::ConfirmNew) layer=MenuLayer::Replace;
       else { layer=MenuLayer::Door; item=flow.entry_selection()+3-flow.entry_count(); }
       break;
+    case Screen::Creative:
+    case Screen::Worlds: layer=MenuLayer::Lawn; item=state.creative_selection; break;
     case Screen::Settings: layer=MenuLayer::Roof; item=state.settings_selection; break;
     case Screen::Music: layer=MenuLayer::Music; break;
     case Screen::Controls: layer=MenuLayer::Controls; break;
@@ -1015,11 +986,26 @@ void Renderer::draw_menu(const AppState& state, const NormalFlow& flow, int widt
   }
   falling_leaves(panel,menu_,aspect);
   rounded_panel(panel,-.936f,.772f,.48f,.14f,.04f,aspect,pine);
-  if (layer==MenuLayer::Main) {
+  if (state.screen==Screen::Worlds) {
+    sign_text(panel,title_glyphs_,U"我的世界",-.694f,.842f,.0044f,aspect,parchment);
+    rounded_panel(panel,-.91f,-.39f,.83f,.91f,.06f,aspect,parchment);
+    sign_text(panel,title_glyphs_,U"暂无保存的世界",-.495f,.34f,.0047f,aspect,pine);
+    rounded_panel(panel,-.84f,-.30f,.69f,.49f,.04f,aspect,pine);
+    append_box(panel,-.553f,.019f,.116f,.023f,{1,.79f,.29f});
+    append_box(panel,-.504f,-.045f,.018f,.15f,{1,.79f,.29f});
+    sign_text(panel,title_glyphs_,U"新建世界",-.495f,-.17f,.0054f,aspect,parchment);
+#ifdef _WIN32
+    rounded_panel(panel,-.91f,-.92f,.87f,.13f,.04f,aspect,pine);
+    append_text(panel,"ENTER OK   ESC BACK",-.86f,-.88f,.007f,parchment);
+#else
+    rounded_panel(panel,-.91f,-.92f,.64f,.13f,.04f,aspect,pine);
+    append_text(panel,"A OK   B BACK",-.86f,-.88f,.007f,parchment);
+#endif
+  } else if (layer==MenuLayer::Main) {
     append_text(panel,"HEXHAVEN",-.884f,.811f,.008f,parchment);
     for (int i=0;i<5;++i) paper_tab(panel,i,menu_.lift(i),i==selection,aspect,title_glyphs_);
   } else {
-    sign_text(panel,title_glyphs_,layer==MenuLayer::Roof?U"游戏设置":U"普通模式",
+    sign_text(panel,title_glyphs_,layer==MenuLayer::Roof?U"游戏设置":layer==MenuLayer::Lawn?U"创造模式":U"普通模式",
               -.694f,.842f,.0044f,aspect,parchment);
     hang_signs(panel,title_glyphs_,menu_,layer,item,flow,mvp,aspect);
   }
@@ -1032,53 +1018,84 @@ void Renderer::draw(const AppState& state, const NormalFlow& flow, const Camera&
                     int width, int height, float award_time, const Music& music, float seconds,
                     const BoardEntrance& entrance) {
   if (width<=0 || height<=0) return;
-  if (state.screen!=Screen::Creative && (state.screen!=Screen::Normal || flow.choosing_game())) {
+  if (state.screen==Screen::Editor) {
+    draw_editor(state,camera,width,height);
+    return;
+  }
+  if (state.screen!=Screen::Normal || flow.choosing_game()) {
     if (pause_signs_.opening()>0) pause_signs_={};
     draw_menu(state,flow,width,height,seconds,entrance,music);
     return;
   }
-  if (state.screen == Screen::Normal) {
-    const bool paused=flow.page()==NormalPage::Paused;
-    if (paused || pause_signs_.opening()>0)
-      pause_signs_.advance(0,seconds,paused?MenuLayer::Pause:MenuLayer::Main,flow.pause_selection());
-    const bool window=entrance.time<BoardEntrance::through_window;
-    if (window) {
-      draw_menu(state,flow,width,height,seconds,entrance,music);
-      if (entrance.pane_radius()==0) return;
-    }
-    backdrop(width,height,1);
-    if (entrance.active()) draw_sky(1-entrance.rise());
-    draw_normal(flow,entrance.active()?entrance.board_camera(camera):camera,
-                width,height,award_time,entrance);
-    if (window) gl_.disable(GL_SCISSOR_TEST);
-    return;
+  const bool paused=flow.page()==NormalPage::Paused;
+  if (paused || pause_signs_.opening()>0)
+    pause_signs_.advance(0,seconds,paused?MenuLayer::Pause:MenuLayer::Main,flow.pause_selection());
+  const bool window=entrance.time<BoardEntrance::through_window;
+  if (window) {
+    draw_menu(state,flow,width,height,seconds,entrance,music);
+    if (entrance.pane_radius()==0) return;
   }
-  backdrop(width,height,.48f);
-  gl_.viewport(0, 0, width, height);
-  const float f = 1.7320508f;
-  const float aspect = static_cast<float>(width) / static_cast<float>(height);
-  const Matrix projection = {f / aspect, 0, 0, 0, 0, f, 0, 0,
-                             0, 0, -1.002002f, -1, 0, 0, -0.2002002f, 0};
-  const Matrix view = {1, 0, 0, 0, 0, 0.857493f, 0.514496f, 0,
-                       0, -0.514496f, 0.857493f, 0, 0, 0, -5.830952f, 1};
-  const Matrix mvp = multiply(projection, view);
-  gl_.use_program(program_);
-  gl_.uniform_matrix(mvp_location_, 1, GL_FALSE, mvp.data());
-  gl_.bind_buffer(GL_ARRAY_BUFFER, vertex_buffer_);
-  gl_.bind_buffer(GL_ELEMENT_ARRAY_BUFFER, index_buffer_);
-  gl_.enable_attrib(0);
-  gl_.enable_attrib(1);
-  gl_.attrib_pointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(Vertex), reinterpret_cast<void*>(offsetof(Vertex, position)));
-  gl_.attrib_pointer(1, 3, GL_FLOAT, GL_FALSE, sizeof(Vertex), reinterpret_cast<void*>(offsetof(Vertex, color)));
-  gl_.uniform1(rotation_location_, 0.0f);
-  gl_.uniform3(offset_location_,0,0,0);
-  gl_.uniform3(tint_location_,.83f,1,1.3f);
-  gl_.draw_elements(GL_TRIANGLES, index_count_, GL_UNSIGNED_SHORT, nullptr);
-  const Matrix identity = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
-  gl_.uniform_matrix(mvp_location_, 1, GL_FALSE, identity.data());
-  gl_.uniform3(tint_location_,1,1,1);
-  gl_.draw_elements(GL_TRIANGLES, creative_count_, GL_UNSIGNED_SHORT,
-      reinterpret_cast<const void*>(static_cast<std::size_t>(index_count_) * sizeof(unsigned short)));
+  backdrop(width,height,1);
+  if (entrance.active()) draw_sky(1-entrance.rise());
+  draw_normal(flow,entrance.active()?entrance.board_camera(camera):camera,
+              width,height,award_time,entrance);
+  if (window) gl_.disable(GL_SCISSOR_TEST);
+}
+
+void Renderer::draw_editor(const AppState& state, const Camera& camera, int width, int height) {
+  backdrop(width,height,.79f);
+  gl_.disable(GL_DEPTH_TEST);
+  gl_.use_program(terrain_program_);
+  gl_.uniform1(terrain_unlit_,1);
+  gl_.uniform1(terrain_rotation_,0);
+  gl_.uniform3(terrain_tint_,1,1,1);
+  const float aspect=static_cast<float>(width)/height;
+  const float f=1.7320508f;
+  const Matrix projection={f/aspect,0,0,0, 0,f,0,0, 0,0,-1.002002f,-1, 0,0,-.2002002f,0};
+  const auto mvp=multiply(projection,camera.view_matrix(.80f));
+  const auto cell=state.creative_cursor;
+  gl_.uniform_matrix(terrain_mvp_,1,GL_FALSE,mvp.data());
+  gl_.uniform3(terrain_offset_,f*(cell.q+.5f*cell.r),0,1.5f*cell.r);
+  gl_.enable(GL_BLEND);
+  gl_.blend_func(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA);
+  constexpr float opacity[]={.94f,.74f,.39f};
+  for (int i=state.show_grid?2:0;i>=0;--i) {
+    gl_.uniform1(terrain_opacity_,opacity[i]);
+    draw_mesh(grid_rings_[i],false);
+  }
+  gl_.disable(GL_BLEND);
+  gl_.uniform1(terrain_opacity_,1);
+  gl_.uniform3(terrain_offset_,0,0,0);
+  const Matrix identity={1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1};
+  gl_.uniform_matrix(terrain_mvp_,1,GL_FALSE,identity.data());
+  TerrainMesh hud;
+  rounded_panel(hud,-.94f,.78f,.49f,.14f,.04f,aspect,pine);
+  sign_text(hud,title_glyphs_,U"创造模式",-.695f,.85f,.0046f,aspect,parchment);
+  const auto coords="Q "+std::to_string(cell.q)+"   R "+std::to_string(cell.r);
+  const float w=.09f+.0384f*coords.size();
+  rounded_panel(hud,.94f-w,.79f,w,.12f,.04f,aspect,pine);
+  append_text(hud,coords,.985f-w,.828f,.0064f,parchment);
+  rounded_panel(hud,-.93f,-.93f,1.86f,.13f,.04f,aspect,pine);
+  auto hint=[&](float x,const std::string& key,std::u32string_view label) {
+    append_text(hud,key,x,-.887f,.006f,{1,.82f,.42f});
+    sign_text(hud,title_glyphs_,label,x+.036f*key.size()+.09f,-.86f,.0038f,aspect,parchment);
+  };
+#ifdef _WIN32
+  hint(-.87f,"IJKL",U"移格");
+  hint(-.49f,"WASD",U"平移");
+  hint(-.11f,"Y",U"网格");
+  hint(.16f,"ENTER",U"居中");
+  hint(.58f,"ESC",U"返回");
+#else
+  sign_text(hud,title_glyphs_,U"右摇杆移格",-.70f,-.86f,.0038f,aspect,parchment);
+  sign_text(hud,title_glyphs_,U"左摇杆平移",-.29f,-.86f,.0038f,aspect,parchment);
+  hint(-.04f,"Y",U"网格");
+  hint(.28f,"A",U"居中");
+  hint(.60f,"B",U"返回");
+#endif
+  upload(hud_gpu_,hud);
+  draw_mesh(hud_gpu_,false);
+  gl_.enable(GL_DEPTH_TEST);
 }
 
 void Renderer::release_decorations(PropBuffers& buffers) {
@@ -1099,16 +1116,13 @@ void Renderer::shutdown() {
   board_batches_.clear();
   board_batch_count_ = 0;
   for (auto& tile : collection_tiles_) release(tile);
+  for (auto& ring : grid_rings_) release(ring);
   for (GpuMesh* gpu : {&current_gpu_, &next_gpu_, &marker_gpu_,
                        &hud_gpu_, &award_gpu_, &backdrop_quad_, &menu_ground_, &menu_sky_, &plinth_}) release(*gpu);
   if (textures_[0]) gl_.delete_textures(textures_.size(), textures_.data());
   textures_ = {};
   if (terrain_program_) gl_.delete_program(terrain_program_);
   terrain_program_ = 0;
-  if (index_buffer_) gl_.delete_buffers(1, &index_buffer_);
-  if (vertex_buffer_) gl_.delete_buffers(1, &vertex_buffer_);
-  if (program_) gl_.delete_program(program_);
-  index_buffer_ = vertex_buffer_ = program_ = 0;
 }
 
 void Renderer::upload(GpuMesh& gpu, const TerrainMesh& mesh) {

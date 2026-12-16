@@ -1,6 +1,5 @@
 #pragma once
 #include "app/app_state.hpp"
-#include "scene/hex_mesh.hpp"
 #include "scene/camera.hpp"
 #include "scene/menu_scene.hpp"
 #include "app/normal_flow.hpp"
@@ -17,7 +16,7 @@ class Music;
 
 class Renderer {
  public:
-  bool init(const Mesh& mesh, const std::string& asset_dir, std::string& error);
+  bool init(const std::string& asset_dir, std::string& error);
   void draw(const AppState& state, const NormalFlow& flow, const Camera& camera,
             int width, int height, float award_time, const Music& music, float seconds,
             const BoardEntrance& entrance);
@@ -102,15 +101,8 @@ class Renderer {
   void prepare_tiles(const GameSession& game, bool joined);
   void draw_normal(const NormalFlow& flow, const Camera& camera, int width, int height,
                    float award_time, const BoardEntrance& entrance);
-  GLuint program_ = 0;
-  GLuint vertex_buffer_ = 0;
-  GLuint index_buffer_ = 0;
-  GLsizei index_count_ = 0;
-  GLsizei creative_count_ = 0;
-  GLint mvp_location_ = -1;
-  GLint offset_location_ = -1;
-  GLint tint_location_ = -1;
-  GLint rotation_location_ = -1;
+  void draw_editor(const AppState& state, const Camera& camera, int width, int height);
+  std::array<GpuMesh,3> grid_rings_;
   GLuint terrain_program_ = 0;
   std::vector<unsigned char> title_glyphs_;
   float backdrop_aspect_ = 0;

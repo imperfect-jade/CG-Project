@@ -12,6 +12,12 @@ void Camera::pan(float right, float forward, float seconds, const std::vector<Pl
   const float c = std::cos(azimuth);
   const float x = target[0] + (right*c - forward*s)*speed*seconds;
   const float z = target[2] + (-right*s - forward*c)*speed*seconds;
+  // An empty creative map has no placed-tile boundary.
+  if (board.empty()) {
+    target[0]=x;
+    target[2]=z;
+    return;
+  }
   constexpr float spacing = 1.7320508f;
   const float r = z/1.5f, q = x/spacing - .5f*r;
   for (const auto& placed : board) {
