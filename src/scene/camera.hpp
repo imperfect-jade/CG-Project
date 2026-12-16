@@ -12,5 +12,6 @@ struct Camera {
   void pan(float right, float forward, float seconds, const std::vector<PlacedTile>& board);
   void orbit(float radians);
   void zoom(float steps);
+  void fit(const std::vector<PlacedTile>& board);
   std::array<float, 16> view_matrix(float elevation = .60f) const;
 };

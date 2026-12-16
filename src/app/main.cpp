@@ -286,6 +286,10 @@ int main(int argc, char** argv) {
           case SDLK_e: rotate(-1); break;
           case SDLK_x: library(); break;
           case SDLK_HOME: if (state.screen==Screen::Editor) center_editor(); break;
+          case SDLK_p:
+            if (state.screen==Screen::Editor && state.editor.panel==BuildPanel::Map)
+              state.editor.photo_mode=!state.editor.photo_mode;
+            break;
           case SDLK_1: case SDLK_2: case SDLK_3: case SDLK_4: case SDLK_5: case SDLK_6: case SDLK_7:
             if (state.screen==Screen::Editor && state.editor.panel==BuildPanel::Map)
               state.editor.select_slot(event.key.keysym.sym-SDLK_1);
@@ -334,6 +338,11 @@ int main(int argc, char** argv) {
       }
     }
     if (state.screen == Screen::Quit) break;
+    if (state.screen==Screen::Editor && state.editor.fit_requested) {
+      camera.fit(state.editor.board);
+      state.editor.fit_requested=false;
+      camera_holds={};
+    }
     const Uint32 tick = SDL_GetTicks();
     const float seconds = std::fmin((tick - last_tick) * 0.001f, 0.05f);
     last_tick = tick;

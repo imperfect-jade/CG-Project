@@ -1192,7 +1192,7 @@ void Renderer::draw_editor(const AppState& state, const Camera& camera, int widt
   const float x=f*(cell.q+.5f*cell.r), z=1.5f*cell.r;
   gl_.uniform_matrix(terrain_mvp_,1,GL_FALSE,mvp.data());
   gl_.uniform3(terrain_offset_,x,0,z);
-  if (e.show_grid) {
+  if (e.grid_visible()) {
     gl_.enable(GL_BLEND);
     gl_.blend_func(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA);
     for (int i=2;i>0;--i) {
@@ -1292,21 +1292,21 @@ void Renderer::draw_editor(const AppState& state, const Camera& camera, int widt
     gl_.enable(GL_DEPTH_TEST);
     return;
   }
-  if (!e.staging()) for (int i=0;i<7;++i) {
+  if (!e.staging() && e.slots_visible()) for (int i=0;i<7;++i) {
     const float u=(i-3)*.192f;
     const bool selected=e.slots[i]==e.brush.template_index && i==e.slot;
     rounded_panel(hud,u-.089f,-.77f,.178f,.222f,.024f,aspect,selected?honey:parchment);
     append_text(hud,std::to_string(i+1),u-.078f,-.753f,.0046f,ink);
   }
-  rounded_panel(hud,-.95f,-.94f,1.9f,.13f,.04f,aspect,pine);
+  if (e.slots_visible()) rounded_panel(hud,-.95f,-.94f,1.9f,.13f,.04f,aspect,pine);
 #ifdef _WIN32
-  sign_text(hud,title_glyphs_,e.panel==BuildPanel::Move?U"IJKL 移格   Q/E 旋转   ENTER 放下   ESC 取消":
+  if (e.slots_visible()) sign_text(hud,title_glyphs_,e.panel==BuildPanel::Move?U"IJKL 移格   Q/E 旋转   ENTER 放下   ESC 取消":
             e.panel==BuildPanel::Replace?U"Q/E 旋转   ENTER 确认替换   ESC 取消":
             occupied?U"ENTER 拿起    Q/E 旋转    Y 操作    X 地块库    ESC 返回":
             U"X 地块库   Q/E 旋转   1-7 切换   ENTER 放置   Y 工具   ESC 返回",
             0,-.872f,.00305f,aspect,parchment);
 #else
-  sign_text(hud,title_glyphs_,e.panel==BuildPanel::Move?U"右摇杆移格    L/R 旋转    A 放下    B 取消":
+  if (e.slots_visible()) sign_text(hud,title_glyphs_,e.panel==BuildPanel::Move?U"右摇杆移格    L/R 旋转    A 放下    B 取消":
             e.panel==BuildPanel::Replace?U"L/R 旋转    A 确认替换    B 取消":
             occupied?U"A 拿起    L/R 旋转    Y 操作    X 地块库    B 返回":
             U"X 地块库   L/R 旋转   L2/R2 切换   A 放置   Y 工具   B 返回",
@@ -1316,7 +1316,7 @@ void Renderer::draw_editor(const AppState& state, const Camera& camera, int widt
   draw_mesh(hud_gpu_,false);
   gl_.clear(GL_DEPTH_BUFFER_BIT);
   gl_.enable(GL_DEPTH_TEST);
-  if (!e.staging()) for (int i=0;i<7;++i) thumbnail(e.slots[i],(i-3)*.192f,-.646f,.11f,width,height);
+  if (!e.staging() && e.slots_visible()) for (int i=0;i<7;++i) thumbnail(e.slots[i],(i-3)*.192f,-.646f,.11f,width,height);
   gl_.viewport(0,0,width,height);
 }
 

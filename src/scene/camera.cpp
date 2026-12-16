@@ -53,6 +53,31 @@ void Camera::orbit(float radians) { azimuth += radians; }
 
 void Camera::zoom(float steps) { distance = std::clamp(distance - steps * 0.5f, 3.0f, 14.0f); }
 
+void Camera::fit(const std::vector<PlacedTile>& board) {
+  if (board.empty()) { *this = Camera{}; return; }
+  constexpr float spacing = 1.7320508f;
+  float min_x = std::numeric_limits<float>::max();
+  float max_x = std::numeric_limits<float>::lowest();
+  float min_z = std::numeric_limits<float>::max();
+  float max_z = std::numeric_limits<float>::lowest();
+  for (const auto& placed : board) {
+    const float x = spacing * (placed.coord.q + .5f * placed.coord.r);
+    const float z = 1.5f * placed.coord.r;
+    min_x = std::min(min_x, x);
+    max_x = std::max(max_x, x);
+    min_z = std::min(min_z, z);
+    max_z = std::max(max_z, z);
+  }
+  target = {(min_x + max_x) * .5f, 0.f, (min_z + max_z) * .5f};
+  float radius = 1.0f;
+  for (const auto& placed : board) {
+    const float x = spacing * (placed.coord.q + .5f * placed.coord.r);
+    const float z = 1.5f * placed.coord.r;
+    radius = std::max(radius, std::hypot(x - target[0], z - target[2]) + 1.0f);
+  }
+  distance = std::clamp(radius * 2.2f + 1.5f, 4.0f, 60.0f);
+}
+
 std::array<float, 16> Camera::view_matrix(float elevation) const {
   const float s = std::sin(azimuth);
   const float c = std::cos(azimuth);

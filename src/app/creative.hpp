@@ -19,6 +19,7 @@ struct Creative {
   BuildPanel panel = BuildPanel::Map;
   HexCoord cursor{};
   bool show_grid = true;
+  bool photo_mode = false;
   bool river_snap = false;
   bool fit_requested = false;
   Lighting lighting;
@@ -36,6 +37,8 @@ struct Creative {
   void set_decoration_layout(const DecorationLayout* layout) { decorations = layout; }
   void open_library();
   void open_tools();
+  bool grid_visible() const { return show_grid && !photo_mode; }
+  bool slots_visible() const { return !photo_mode; }
   bool browsing() const { return panel==BuildPanel::Library || panel==BuildPanel::ReplaceLibrary; }
   bool staging() const { return panel==BuildPanel::Move || panel==BuildPanel::Replace || panel==BuildPanel::ReplaceChoice; }
   bool can_move_cursor() const { return panel==BuildPanel::Map || panel==BuildPanel::Move; }
