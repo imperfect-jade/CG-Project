@@ -30,8 +30,12 @@ MenuPose composition(MenuLayer layer, int item) {
     {{{-.043f,.374f,.014f},-1.16f,.445f},-.08f,-3.35f,-.44f,.46f,.040f},
     {{{-.049f,.382f,.007f},-1.06f,.426f},-.11f,-3.16f,-.46f,.49f,.020f}
   };
+  constexpr MenuPose lawn[]={
+    {{{.045f,.083f,.42f},-.40f,.84f},.52f,-1.17f,-.46f,.50f,.025f},
+    {{{.053f,.080f,.43f},-.31f,.87f},.54f,-1.05f,-.45f,.49f,.030f}
+  };
   switch (layer) {
-    case MenuLayer::Lawn: return {{{.045f,.083f,.42f},-.40f,.84f},.52f,-1.17f,-.46f,.50f,.025f};
+    case MenuLayer::Lawn: return lawn[item];
     case MenuLayer::Door: return door[item];
     case MenuLayer::Roof: return roof[item];
     case MenuLayer::Seed: return {{{.021f,.123f,.153f},.12f,.310f},.07f,-2.76f,-.45f,.48f,.030f};
@@ -62,7 +66,7 @@ float MenuScene::swing() const {
 
 MenuShot MenuScene::advance(int selection, float seconds, MenuLayer layer, int item, bool valley) {
   const bool new_pose=layer!=layer_ ||
-      (item!=item_ && (layer==MenuLayer::Door || layer==MenuLayer::Roof));
+      (item!=item_ && (layer==MenuLayer::Door || layer==MenuLayer::Roof || layer==MenuLayer::Lawn));
   if (new_pose && layer!=MenuLayer::Main) {
     previous_pose_=layer_==MenuLayer::Main ? composition(layer,item) : pose_;
     pan_time_=0;

@@ -487,18 +487,39 @@ void Renderer::draw_settings(const AppState& state, const Music& music, int widt
   } else if (state.screen == Screen::Music) {
     music_panel(panel,music,state.music_row,aspect);
   } else {
-    append_text(panel,"CONTROLS",-.63f,.55f,.009f,ink);
+    append_text(panel,"CONTROLS",-.63f,.60f,.009f,ink);
+#ifdef _WIN32
+    const char* bindings[][2] = {
+      {"WASD","PAN CAMERA"},{"IJKL","MOVE TILE"},{"UP DOWN","ZOOM"},
+      {"LEFT RIGHT","ORBIT"},{"Q E","ROTATE"},{"ENTER","PLACE / PICK UP"}
+    };
+    const char* editor[][2] = {
+      {"X","TILE LIBRARY"},{"Y","TOOLS"},{"1-7","HOTBAR"},
+      {"CTRL Z / Y","UNDO / REDO"},{"ESC","BACK / CANCEL"}
+    };
+#else
     const char* bindings[][2] = {
       {"LEFT STICK","PAN CAMERA"},{"RIGHT STICK","MOVE TILE"},{"UP DOWN","ZOOM"},
-      {"LEFT RIGHT","ORBIT CAMERA"},{"L1 R1","ROTATE TILE"},{"A","PLACE TILE"},
-      {"Y","MARK QUESTS"},{"B","PAUSE"}
+      {"LEFT RIGHT","ORBIT"},{"L1 R1","ROTATE"},{"A","PLACE / PICK UP"}
     };
-    for (int i=0; i<8; ++i) {
-      const float y=.34f-.12f*i;
-      append_text(panel,bindings[i][0],-.60f,y,.0065f,pine);
-      append_text(panel,bindings[i][1],.02f,y,.0065f,ink);
-    }
-    append_text(panel,"B BACK",-.60f,-.65f,.0055f,ink);
+    const char* editor[][2] = {
+      {"X","TILE LIBRARY"},{"Y","TOOLS"},{"L2 R2","HOTBAR"},
+      {"Y MENU","UNDO / REDO"},{"B","BACK / CANCEL"}
+    };
+#endif
+    auto rows=[&](const auto& bindings,float top) {
+      int i=0;
+      for (const auto& binding : bindings) {
+        const float y=top-.085f*i++;
+        append_text(panel,binding[0],-.60f,y,.0053f,pine);
+        append_text(panel,binding[1],.01f,y,.0053f,ink);
+      }
+    };
+    rows(bindings,.46f);
+    rounded_panel(panel,-.63f,-.23f,1.26f,.13f,.025f,aspect,pine);
+    append_text(panel,"CREATIVE",-.58f,-.19f,.006f,parchment);
+    rows(editor,-.32f);
+    append_text(panel,"NORMAL: Y MARK QUESTS",-.60f,-.045f,.0053f,ink);
   }
   // Move both text and live swatches on the same sheet beside the roof.
   for (auto* sheet : {&panel,&swatches}) {
@@ -986,6 +1007,7 @@ void Renderer::draw_menu(const AppState& state, const NormalFlow& flow, int widt
     sign_text(panel,title_glyphs_,U"我的世界",-.694f,.842f,.0044f,aspect,parchment);
     rounded_panel(panel,-.91f,-.39f,.83f,.91f,.06f,aspect,parchment);
     sign_text(panel,title_glyphs_,U"暂无保存的世界",-.495f,.34f,.0047f,aspect,pine);
+    sign_text(panel,title_glyphs_,U"地图保存尚未接入",-.495f,.24f,.0034f,aspect,pine);
     rounded_panel(panel,-.84f,-.30f,.69f,.49f,.04f,aspect,pine);
     append_box(panel,-.553f,.019f,.116f,.023f,{1,.79f,.29f});
     append_box(panel,-.504f,-.045f,.018f,.15f,{1,.79f,.29f});
@@ -1219,12 +1241,17 @@ void Renderer::draw_editor(const AppState& state, const Camera& camera, int widt
   append_text(hud,std::to_string(e.board.size()),.06f,.826f,.0068f,parchment);
   sign_text(hud,title_glyphs_,U"块",.26f,.85f,.0034f,aspect,parchment);
   if (e.save_error) sign_text(hud,title_glyphs_,U"快捷栏保存失败",0,.68f,.004f,aspect,pine);
+  if (blocked) {
+    rounded_panel(hud,-.47f,.53f,.94f,.15f,.035f,aspect,parchment);
+    sign_text(hud,title_glyphs_,U"此处已有地块  请移至空格",0,.61f,.0037f,aspect,Color{.56f,.24f,.14f});
+  }
   if (e.panel==BuildPanel::Tools) {
     const int first=static_cast<int>(e.first_tool());
     const int count=static_cast<int>(BuildTool::Grid)+1-first;
     const float top=.63f, bottom=top-.19f*count-.27f;
-    rounded_panel(hud,-.92f,bottom,.61f,top-bottom,.05f,aspect,pine);
-    sign_text(hud,title_glyphs_,occupied?U"地块操作":U"建造工具",-.615f,top-.11f,.0045f,aspect,honey);
+    rounded_panel(hud,-.91f,bottom-.012f,.61f,top-bottom,.05f,aspect,Color{.83f,.62f,.39f});
+    rounded_panel(hud,-.92f,bottom,.61f,top-bottom,.05f,aspect,parchment);
+    sign_text(hud,title_glyphs_,occupied?U"地块操作":U"建造工具",-.615f,top-.11f,.0045f,aspect,pine);
     const std::u32string_view labels[]={U"复制",U"替换",U"删除",U"撤销",U"重做",
                                       e.show_grid?U"隐藏网格":U"显示网格"};
     for (int i=first;i<first+count;++i) {
@@ -1232,10 +1259,13 @@ void Renderer::draw_editor(const AppState& state, const Camera& camera, int widt
       const float y=top-.32f-(i-first)*.19f;
       const bool active=e.tool==action;
       const bool enabled=e.enabled(action);
-      if (active) rounded_panel(hud,-.88f,y-.082f,.53f,.164f,.028f,aspect,enabled?honey:ink);
-      const auto color=!enabled?Color{.55f,.62f,.59f}:active?pine:parchment;
+      if (active) rounded_panel(hud,-.88f,y-.082f,.53f,.164f,.028f,aspect,enabled?pine:Color{.86f,.85f,.77f});
+      const auto color=!enabled?Color{.55f,.59f,.53f}:active?honey:pine;
       sign_text(hud,title_glyphs_,labels[i],-.615f,y,.0043f,aspect,color);
     }
+    if (!e.enabled(e.tool))
+      sign_text(hud,title_glyphs_,e.tool==BuildTool::Undo?U"暂无可撤销的操作":U"暂无可重做的操作",
+                .30f,.64f,.0039f,aspect,pine);
     rounded_panel(hud,-.91f,-.93f,1.82f,.13f,.04f,aspect,pine);
 #ifdef _WIN32
     sign_text(hud,title_glyphs_,U"上下选择   ENTER 确认   ESC 返回   CTRL+Z 撤销   CTRL+Y 重做",
@@ -1249,12 +1279,15 @@ void Renderer::draw_editor(const AppState& state, const Camera& camera, int widt
     return;
   }
   if (e.panel==BuildPanel::Leave) {
-    rounded_panel(hud,-.69f,-.27f,1.38f,.54f,.06f,aspect,pine);
-    sign_text(hud,title_glyphs_,U"退出将丢失本次建造",0,.11f,.005f,aspect,honey);
+    rounded_panel(hud,-.68f,-.41f,1.38f,.80f,.06f,aspect,Color{.83f,.62f,.39f});
+    rounded_panel(hud,-.69f,-.39f,1.38f,.80f,.06f,aspect,parchment);
+    sign_text(hud,title_glyphs_,U"退出将丢失本次建造",0,.24f,.005f,aspect,pine);
+    sign_text(hud,title_glyphs_,U"地图保存尚未接入",0,.08f,.0037f,aspect,pine);
+    rounded_panel(hud,-.59f,-.28f,1.18f,.20f,.04f,aspect,pine);
 #ifdef _WIN32
-    sign_text(hud,title_glyphs_,U"ENTER 放弃退出    ESC 继续建造",0,-.11f,.0039f,aspect,parchment);
+    sign_text(hud,title_glyphs_,U"ENTER 放弃退出    ESC 继续建造",0,-.18f,.0039f,aspect,parchment);
 #else
-    sign_text(hud,title_glyphs_,U"A 放弃退出    B 继续建造",0,-.11f,.0039f,aspect,parchment);
+    sign_text(hud,title_glyphs_,U"A 放弃退出    B 继续建造",0,-.18f,.0039f,aspect,parchment);
 #endif
     upload(hud_gpu_,hud);
     draw_mesh(hud_gpu_,false);

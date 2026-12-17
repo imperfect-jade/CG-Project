@@ -213,14 +213,18 @@ int main() {
   assert(signs.reveal(0)>signs.reveal(1) && signs.focus(7)==1);
   const auto returned=signs.advance(0,.5f);
   assert(returned.camera.target==window.camera.target);
-  for (auto layer : {MenuLayer::Door,MenuLayer::Roof}) {
+  for (auto layer : {MenuLayer::Door,MenuLayer::Roof,MenuLayer::Lawn}) {
     MenuScene submenu;
-    const int selection=layer==MenuLayer::Door?0:2;
+    const int selection=layer==MenuLayer::Door?0:layer==MenuLayer::Lawn?1:2;
     submenu.advance(selection,1.2f,layer,0);
     const auto first=submenu.pose();
     assert(first.anchor_x<0);
-    for (int item : {1,2,0}) {
+    const auto items=layer==MenuLayer::Lawn?std::vector<int>{1,0}:std::vector<int>{1,2,0};
+    for (int item : items) {
       const auto before=submenu.pose();
+      submenu.advance(selection,0,layer,item);
+      assert(submenu.pose().camera.target==before.camera.target);
+      assert(submenu.pose().camera.azimuth==before.camera.azimuth);
       for (int frame=0;frame<8;++frame) {
         submenu.advance(selection,.05f,layer,item);
         const auto& pose=submenu.pose();
