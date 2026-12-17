@@ -371,10 +371,11 @@ void AppState::apply(Action action, const PlayerProfile& profile, Camera* camera
     return;
   }
   if (screen == Screen::Settings) {
-    if (action == Action::Left) settings_selection = (settings_selection + 2) % 3;
-    if (action == Action::Right) settings_selection = (settings_selection + 1) % 3;
+    if (action == Action::Left) settings_selection = (settings_selection + 3) % 4;
+    if (action == Action::Right) settings_selection = (settings_selection + 1) % 4;
     if (action == Action::Back) screen = Screen::Menu;
-    if (action == Action::Confirm)
+    if (action == Action::Confirm && settings_selection == 3) developer_mode = !developer_mode;
+    else if (action == Action::Confirm)
       screen = settings_selection == 0 ? Screen::Music : settings_selection == 1 ? Screen::Materials : Screen::Controls;
     return;
   }

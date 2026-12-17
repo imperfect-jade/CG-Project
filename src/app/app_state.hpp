@@ -12,7 +12,8 @@ enum class WorldPrompt { None, Manage, Delete };
 struct AppState {
   Screen screen = Screen::Menu;
   int selection = 0;
-  int settings_selection = 0; // Music, materials, controls
+  bool developer_mode = false;
+  int settings_selection = 0; // Music, materials, controls, developer mode
   int collection_selection = 0;
   int creative_selection = 0; // Continue (when available), New world, My worlds
   Creative editor;

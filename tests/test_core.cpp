@@ -388,6 +388,15 @@ int main() {
   state.apply(Action::Confirm);
   assert(state.screen == Screen::Controls);
   state.apply(Action::Back);
+  state.apply(Action::Right);
+  assert(!state.developer_mode && state.settings_selection==3);
+  state.apply(Action::Confirm);
+  assert(state.developer_mode && state.screen==Screen::Settings);
+  state.apply(Action::Right);
+  assert(state.settings_selection==0);
+  state.apply(Action::Left);
+  state.apply(Action::Confirm);
+  assert(!state.developer_mode);
   assert(state.screen == Screen::Settings);
   state.apply(Action::Back);
   state.apply(Action::Right);

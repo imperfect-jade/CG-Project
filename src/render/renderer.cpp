@@ -413,6 +413,7 @@ bool Renderer::activate_pack(int index, std::string& error) {
     auto stage = [&](PropBuffer& gpu, const std::vector<TerrainVertex>& vertices) {
       gl_.gen_buffers(1,&gpu.vertex);
       gl_.bind_buffer(GL_ARRAY_BUFFER,gpu.vertex);
+      if (stats_) stats_->uploads+=vertices.size()*sizeof(TerrainVertex);
       gl_.buffer_data(GL_ARRAY_BUFFER,vertices.size()*sizeof(TerrainVertex),vertices.data(),GL_STATIC_DRAW);
       if (gl_.get_error()!=GL_NO_ERROR) throw std::runtime_error("Decoration upload failed");
       gpu.count = static_cast<GLsizei>(vertices.size());
@@ -499,6 +500,7 @@ void Renderer::backdrop(int width, int height, float brightness) {
   gl_.bind_texture(GL_TEXTURE_2D,textures_[4]);
   bind_vertices(backdrop_quad_.vertex);
   gl_.bind_buffer(GL_ELEMENT_ARRAY_BUFFER,backdrop_quad_.index);
+  if (stats_) stats_->draw(6);
   gl_.draw_elements(GL_TRIANGLES,6,GL_UNSIGNED_SHORT,nullptr);
   gl_.enable(GL_DEPTH_TEST);
 }
@@ -752,7 +754,7 @@ void Renderer::draw_sky(float opacity) {
 namespace {
 void hang_signs(TerrainMesh& mesh, const std::vector<unsigned char>& font,
                 const MenuScene& scene, MenuLayer layer, int item, const NormalFlow& flow,
-                const Matrix& mvp, float aspect, bool lawn_continue = false) {
+                const Matrix& mvp, float aspect, bool lawn_continue = false, bool developer = false) {
   const bool lawn=layer==MenuLayer::Lawn;
   const bool roof=layer==MenuLayer::Roof;
   const bool paused=layer==MenuLayer::Pause;
@@ -765,7 +767,7 @@ void hang_signs(TerrainMesh& mesh, const std::vector<unsigned char>& font,
   const float cx=paused ? base : std::clamp((mvp[0]*x+mvp[4]*y+mvp[8]*z+mvp[12])/w,base-.015f,base+.015f);
   const float top=paused ? pose.height : std::clamp((mvp[1]*x+mvp[5]*y+mvp[9]*z+mvp[13])/w,pose.height-.02f,pose.height+.02f);
   const Color brass{.99f,.73f,.29f}, wood{.38f,.23f,.14f}, gold{1,.86f,.51f};
-  const int count=roof||paused?3:seed?2:lawn?(lawn_continue?3:2):flow.entry_count();
+  const int count=roof?4:paused?3:seed?2:lawn?(lawn_continue?3:2):flow.entry_count();
   auto pin=[&](float u,float v,float size) {
     rounded_panel(mesh,u-size/aspect,v-size,2*size/aspect,2*size,size,aspect,wood);
     rounded_panel(mesh,u-.71f*size/aspect,v-.57f*size,1.42f*size/aspect,1.42f*size,size,aspect,brass);
@@ -786,7 +788,7 @@ void hang_signs(TerrainMesh& mesh, const std::vector<unsigned char>& font,
   }
   pin(cx,top,.024f);
   constexpr std::u32string_view options[]={U"继续游戏",U"随机新局",U"输入种子",U"我的对局"};
-  constexpr std::u32string_view settings[]={U"音乐设置",U"美术包",U"按键说明"};
+  const std::u32string_view settings[]={U"音乐设置",U"美术包",U"按键说明",developer?U"开发者模式 开":U"开发者模式 关"};
   for (int i=0;i<count;++i) {
     const int index=layer==MenuLayer::Door?i+4-count:i;
     const float show=scene.reveal(i);
@@ -820,7 +822,7 @@ void hang_signs(TerrainMesh& mesh, const std::vector<unsigned char>& font,
                                         : (i==0?U"新建世界":U"我的世界");
       else if (roof) label=settings[i];
       else label=options[i+4-count];
-      sign_text(mesh,font,label,0,.005f,.0055f+lift*.0006f,aspect,print);
+      sign_text(mesh,font,label,0,.005f,roof && i==3 ? .00425f : .0055f+lift*.0006f,aspect,print);
       pin(-half+.044f,.013f,.014f);
       pin(half-.044f,.013f,.014f);
       if (active) {
@@ -947,6 +949,42 @@ void Renderer::draw_collection(int selected, const NormalFlow& flow, int width, 
   model(selected,detail,.079f,.45f);
   gl_.uniform1(silhouette_,0);
   gl_.viewport(0,0,width,height);
+}
+
+void Renderer::draw_performance(const Performance& perf,int width,int height) {
+  if (!stats_ || width<=0 || height<=0) return;
+  stats_->pack=active_pack_>=0 ? packs_[active_pack_].id : "none";
+  stats_->group=FrameStats::Overlay;
+  auto lines=perf.lines;
+  if (perf.failed) lines[2]="LOG STOPPED";
+  if (overlay_lines_!=lines) {
+    overlay_lines_=lines;
+    TerrainMesh panel;
+    append_box(panel,.014f,.365f,.966f,.202f,{.025f,.065f,.076f});
+    for (int i=0;i<3;++i)
+      append_text(panel,lines[i],.036f,.512f-i*.061f,.0045f,
+                  i==0 ? Color{.55f,1,.77f} : Color{1,.96f,.83f});
+    upload(overlay_gpu_,panel);
+  }
+  gl_.viewport(0,0,width,height);
+  gl_.use_program(terrain_program_);
+  gl_.disable(GL_DEPTH_TEST);
+  const Matrix identity={1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1};
+  gl_.uniform_matrix(terrain_mvp_,1,GL_FALSE,identity.data());
+  gl_.uniform3(terrain_offset_,0,0,0);
+  gl_.uniform3(terrain_tint_,1,1,1);
+  gl_.uniform1(terrain_scale_,1);
+  gl_.uniform1(terrain_rotation_,0);
+  gl_.uniform1(terrain_unlit_,1);
+  gl_.uniform1(terrain_opacity_,1);
+  gl_.enable(GL_BLEND);
+  gl_.blend_func(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA);
+  gl_.uniform1(terrain_opacity_,.88f);
+  draw_mesh(overlay_gpu_,false);
+  gl_.uniform1(terrain_opacity_,1);
+  gl_.disable(GL_BLEND);
+  gl_.enable(GL_DEPTH_TEST);
+  stats_->group=FrameStats::Interface;
 }
 
 void Renderer::draw_save_prompt(const NormalFlow& flow,int width,int height) {
@@ -1258,7 +1296,7 @@ void Renderer::draw_menu(const AppState& state, const NormalFlow& flow, int widt
     sign_text(panel,title_glyphs_,layer==MenuLayer::Roof?U"游戏设置":layer==MenuLayer::Lawn?U"创造模式":U"普通模式",
               -.694f,.842f,.0044f,aspect,parchment);
     hang_signs(panel,title_glyphs_,menu_,layer,item,flow,mvp,aspect,
-               state.can_continue_creative());
+               state.can_continue_creative(),state.developer_mode);
   }
   upload(hud_gpu_,panel);
   draw_mesh(hud_gpu_,false);
@@ -1396,6 +1434,7 @@ void Renderer::draw_texture_quad(GLuint texture,float x,float y,float width,floa
   gl_.bind_texture(GL_TEXTURE_2D,texture);
   bind_vertices(thumb_gpu_.vertex);
   gl_.bind_buffer(GL_ELEMENT_ARRAY_BUFFER,thumb_gpu_.index);
+  if (stats_) stats_->draw(thumb_gpu_.count[4]);
   gl_.draw_elements(GL_TRIANGLES,thumb_gpu_.count[4],GL_UNSIGNED_SHORT,
       reinterpret_cast<const void*>(static_cast<std::size_t>(thumb_gpu_.start[4])*sizeof(unsigned short)));
   gl_.uniform1(terrain_textured_,0);
@@ -1957,6 +1996,7 @@ void Renderer::upload_model(PropBuffer& gpu, const std::vector<ModelVertex>& mod
                         {v.color[0], v.color[1], v.color[2]}});
   gl_.gen_buffers(1, &gpu.vertex);
   gl_.bind_buffer(GL_ARRAY_BUFFER, gpu.vertex);
+  if (stats_) stats_->uploads+=vertices.size() * sizeof(TerrainVertex);
   gl_.buffer_data(GL_ARRAY_BUFFER, vertices.size() * sizeof(TerrainVertex),
                   vertices.data(), GL_STATIC_DRAW);
   if (gl_.get_error() != GL_NO_ERROR) throw std::runtime_error("Model upload failed");
@@ -1979,7 +2019,7 @@ void Renderer::shutdown() {
   for (auto& tile : catalog_tiles_) release(tile);
   for (auto& ring : grid_rings_) release(ring);
   for (GpuMesh* gpu : {&current_gpu_, &next_gpu_, &marker_gpu_,
-                       &hud_gpu_, &award_gpu_, &backdrop_quad_, &menu_ground_, &menu_sky_, &plinth_,
+                       &overlay_gpu_, &hud_gpu_, &award_gpu_, &backdrop_quad_, &menu_ground_, &menu_sky_, &plinth_,
                        &thumb_gpu_}) release(*gpu);
   for (auto& entry : world_thumbnails_)
     if (entry.second.texture) gl_.delete_textures(1, &entry.second.texture);
@@ -2000,9 +2040,11 @@ void Renderer::upload(GpuMesh& gpu, const TerrainMesh& mesh) {
     indices.insert(indices.end(), mesh.indices[group].begin(), mesh.indices[group].end());
   }
   gl_.bind_buffer(GL_ARRAY_BUFFER, gpu.vertex);
+  if (stats_) stats_->uploads+=mesh.vertices.size() * sizeof(TerrainVertex);
   gl_.buffer_data(GL_ARRAY_BUFFER, mesh.vertices.size() * sizeof(TerrainVertex),
                   mesh.vertices.data(), GL_DYNAMIC_DRAW);
   gl_.bind_buffer(GL_ELEMENT_ARRAY_BUFFER, gpu.index);
+  if (stats_) stats_->uploads+=indices.size() * sizeof(unsigned short);
   gl_.buffer_data(GL_ELEMENT_ARRAY_BUFFER, indices.size() * sizeof(unsigned short),
                   indices.data(), GL_DYNAMIC_DRAW);
 }
@@ -2035,6 +2077,9 @@ void Renderer::draw_props(const PropBuffer& props) {
   gl_.uniform1(terrain_textured_,0);
   gl_.uniform3(diffuse_,1,1,1);
   gl_.uniform1(specular_,0);
+  if (stats_) stats_->group=FrameStats::Props;
+  if (stats_) stats_->draw(props.count);
+  if (stats_) stats_->group=FrameStats::Interface;
   gl_.draw_arrays(GL_TRIANGLES,0,props.count);
 }
 
@@ -2060,12 +2105,14 @@ void Renderer::draw_mesh(const GpuMesh& mesh, bool textured) {
       else gl_.uniform3(diffuse_,1,1,1);
       gl_.uniform1(specular_,0);
     }
+    if (stats_) stats_->draw(mesh.count[group]);
     gl_.draw_elements(GL_TRIANGLES, mesh.count[group], GL_UNSIGNED_SHORT,
         reinterpret_cast<const void*>(static_cast<std::size_t>(mesh.start[group]) * sizeof(unsigned short)));
   }
 }
 
 void Renderer::upload_board(const std::vector<PlacedTile>& placed) {
+  const auto start=stats_ ? SDL_GetPerformanceCounter() : 0;
   // Detailed shorelines can exhaust GLES2's 16-bit indices on long boards.
   constexpr std::size_t capacity = 1u + std::numeric_limits<unsigned short>::max();
   TerrainMesh board;
@@ -2086,6 +2133,10 @@ void Renderer::upload_board(const std::vector<PlacedTile>& placed) {
     append_world_tile(board, mesh, piece.coord.q, piece.coord.r, 0);
   }
   if (!board.vertices.empty()) flush();
+  if (stats_) {
+    ++stats_->rebuilds;
+    stats_->rebuild_ms+=1000.*(SDL_GetPerformanceCounter()-start)/SDL_GetPerformanceFrequency();
+  }
 }
 
 void Renderer::draw_objects(const Creative& e) {
@@ -2115,6 +2166,9 @@ void Renderer::draw_objects(const Creative& e) {
     gl_.uniform3(diffuse_, 1, 1, 1);
     gl_.uniform1(specular_, object.specular);
     bind_vertices(props->vertex);
+    if (stats_) stats_->group=FrameStats::Objects;
+    if (stats_) stats_->draw(props->count);
+    if (stats_) stats_->group=FrameStats::Interface;
     gl_.draw_arrays(GL_TRIANGLES, 0, props->count);
   };
   for (const auto& object : e.objects)
@@ -2146,7 +2200,9 @@ void Renderer::draw_objects(const Creative& e) {
 }
 
 void Renderer::draw_board(const std::vector<PlacedTile>& pieces, bool with_decorations) {
+  if (stats_) stats_->group=FrameStats::Terrain;
   for (std::size_t i=0; i<board_batch_count_; ++i) draw_mesh(board_batches_[i], true);
+  if (stats_) stats_->group=FrameStats::Props;
   if (with_decorations) for (const auto& placed : pieces) {
     gl_.uniform3(terrain_offset_,1.7320508f*(placed.coord.q+.5f*placed.coord.r),0,1.5f*placed.coord.r);
     draw_decorations(placed.tile);
@@ -2155,6 +2211,7 @@ void Renderer::draw_board(const std::vector<PlacedTile>& pieces, bool with_decor
     gl_.uniform3(terrain_offset_,1.7320508f*(shore.coord.q+.5f*shore.coord.r),0,1.5f*shore.coord.r);
     draw_props(shore.key,shore.rotation);
   }
+  if (stats_) stats_->group=FrameStats::Interface;
   gl_.uniform3(terrain_offset_,0,0,0);
   gl_.uniform1(terrain_rotation_,0);
 }

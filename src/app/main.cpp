@@ -142,7 +142,9 @@ int main(int argc, char** argv) {
     award_time = 1.0f;
     if (flow.game()->last_award().is_major_reward() || flow.game()->discoveries().size()!=previous) rumble.pulse();
   };
+  bool confirmed=false;
   auto confirm = [&] {
+    confirmed=true;
     if (state.screen == Screen::Music) {
       if (state.music_row == 0) music.toggle();
       else if (state.music_row == 1) music.toggle_repeat();
@@ -273,7 +275,35 @@ int main(int argc, char** argv) {
   Uint32 last_tick = SDL_GetTicks();
   int frames = 0, result = 0;
   bool trigger_down[2]{};
+  Performance perf;
+  FrameStats stats;
+  const auto frequency=SDL_GetPerformanceFrequency();
+  auto now=[&] { return 1000.*SDL_GetPerformanceCounter()/frequency; };
+  double start=0;
+  if (smoke) state.developer_mode=true;
+  auto cursor=[&] {
+    return state.screen==Screen::Normal && flow.game() ? flow.game()->cursor() : state.editor.cursor;
+  };
+  auto tiles=[&]() -> int {
+    if (state.screen==Screen::Editor) return state.editor.board.size();
+    if (state.screen==Screen::Normal && flow.game()) return flow.game()->board().size();
+    return 0;
+  };
   while (state.screen != Screen::Quit) {
+    if (state.developer_mode && !perf.active) perf.start(output_root/"performance");
+    if (perf.active) {
+      const double tick=now();
+      if (start) perf.record(stats,tick-start);
+      stats={};
+      start=tick;
+      stats.log_ms=now()-tick;
+      renderer.monitor(&stats);
+    }
+    confirmed=false;
+    const auto old_cursor=perf.active ? cursor() : HexCoord{};
+    const int old_tiles=perf.active ? tiles() : 0;
+    const auto old_camera=camera;
+    const auto old_panel=state.editor.panel;
     rumble.update();
     music.update();
     const int previous_selection=state.selection;
@@ -448,6 +478,7 @@ int main(int argc, char** argv) {
     const Uint32 tick = SDL_GetTicks();
     const float seconds = std::fmin((tick - last_tick) * 0.001f, 0.05f);
     last_tick = tick;
+    const auto saves_before_tick=state.creative_saves;
     state.tick_creative(seconds,camera);
     if (tour) {
       tour_time += seconds;
@@ -543,10 +574,37 @@ int main(int argc, char** argv) {
     }
     int width, height;
     SDL_GL_GetDrawableSize(window, &width, &height);
+    if (perf.active && !state.developer_mode) {
+      renderer.monitor(nullptr);
+      perf.stop();
+      start=0;
+    }
+    if (perf.active) {
+      stats.width=width;
+      stats.height=height;
+      stats.distance=camera.distance;
+      stats.tiles=tiles();
+      stats.objects=state.screen==Screen::Editor ? state.editor.objects.size() : 0;
+      stats.scene=state.screen==Screen::Editor ? "creative-"+std::to_string(int(state.editor.panel)) :
+                  state.screen==Screen::Normal ? "normal-"+std::to_string(int(flow.page())) :
+                  "menu-"+std::to_string(int(state.screen));
+      if (previous_screen==state.screen) {
+        if (camera.target!=old_camera.target || camera.azimuth!=old_camera.azimuth ||
+            camera.distance!=old_camera.distance) stats.actions+="camera ";
+        if (!(old_cursor==cursor())) stats.actions+=old_panel==BuildPanel::Move &&
+            state.screen==Screen::Editor ? "move " : "preview ";
+        if (confirmed) stats.actions+="confirm ";
+        if (stats.tiles>old_tiles) stats.actions+="place ";
+      }
+      if (state.creative_saves!=saves_before_tick) stats.actions+="autosave ";
+      stats.update_ms=now()-start-stats.log_ms;
+    }
+    const double render_start=perf.active ? now() : 0;
     renderer.draw(state, flow, camera, width, height, award_time, music, seconds, entrance);
     if (flow.asking()) renderer.draw_save_prompt(flow,width,height);
     if (state.world_prompt != WorldPrompt::None)
       renderer.draw_world_prompt(state,width,height);
+    const double capture_start=perf.active ? now() : 0;
     if (!state.pending_thumbnail.empty()) {
       CreativeThumbnail thumbnail;
       if (renderer.capture_thumbnail(state.thumbnail_data,thumbnail))
@@ -566,10 +624,17 @@ int main(int argc, char** argv) {
         } else state.creative_message=U"截图失败";
       }
     }
+    if (perf.active) {
+      stats.render_ms=capture_start-render_start;
+      stats.capture_ms=now()-capture_start;
+      renderer.draw_performance(perf,width,height);
+    }
     if (smoke && get_error && get_error() != GL_NO_ERROR) {
       std::cerr << "GLES draw error\n"; result = 1; state.screen = Screen::Quit;
     }
+    const double swap_start=perf.active ? now() : 0;
     SDL_GL_SwapWindow(window);
+    if (perf.active) stats.swap_ms=now()-swap_start;
     if (smoke) {
       ++frames;
       if (frames == 1) confirm();
@@ -638,8 +703,21 @@ int main(int argc, char** argv) {
         back();
       }
       if (frames == 42) { state.move_creative_selection(-1); confirm(); }
-      if (frames >= 43) state.screen = Screen::Quit;
+      if (frames == 43) {
+        state.screen=Screen::Settings;
+        state.settings_selection=3;
+      }
+      if (frames == 44) confirm();
+      if (frames == 45) {
+        if (perf.active || perf.failed || state.developer_mode) result=1;
+        state.screen=Screen::Quit;
+      }
     }
+  }
+  if (perf.active) {
+    perf.record(stats,now()-start);
+    perf.stop();
+    if (smoke && perf.failed) result=1;
   }
   if (smoke && !smoke_creative.empty()) {
     std::error_code ec;

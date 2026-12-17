@@ -47,6 +47,12 @@ Normal 首次达成[地标成就](docs/RARE_LANDMARKS_DESIGN.md#首批地标)时
 
 从主菜单进入 **SETTINGS → MATERIALS**，方向键浏览内置包，A（键盘 Enter）应用，B（Esc）返回。下方四个色样显示正在使用的地表。首次启动默认使用「溪谷 · 暖秋」`valley`。还可选择「河湾 · 金枫午后」`cozy` 或「花溪 · 春日果园」`orchard`。切换时，棋盘背景、地表、河岸、OBJ 装饰和下一块预览同步更新，可返回 Normal 继续同一局。游戏将选择保存在程序目录的 `selected_pack.txt`，下次启动优先使用。
 
+### 开发者模式
+
+在设置中选择「开发者模式」，按 A 或 Enter 切换，重启默认关闭。开启后右侧详细面板每半秒更新，显示近一秒 FPS、平均及最慢帧时（ms）、进程常驻内存（MiB）、已放地块数、每帧绘制调用与提交三角形数（K 表示千）。预热期间显示 WARMING UP。
+
+每次开启在程序目录的 `performance/` 下新建 CSV，关闭或正常退出时写完。每个文件上限 32 MiB，达到上限或写入失败时显示 LOG STOPPED。日志需自行清理。采样口径与复测流程见[掌机性能设计](docs/PERFORMANCE_DESIGN.md)。
+
 ## Windows 本机预览
 
 需要 CMake、MinGW g++ 和 PowerShell。运行：
@@ -57,7 +63,7 @@ Normal 首次达成[地标成就](docs/RARE_LANDMARKS_DESIGN.md#首批地标)时
 ctest --test-dir build\windows --output-on-failure
 ```
 
-首次构建会下载 SDL2 2.30.8 到 Git 忽略的 `third_party/`；已有同名压缩包时直接使用。CMake 将 `SDL2.dll` 与所需 MinGW 运行库复制到程序运行目录。菜单用左右键选择、Enter/空格进入、Esc 返回或退出。Normal 入口可继续游戏、随机新局、逐位输入 8 位种子或浏览我的对局；覆盖已有对局前需确认。键盘操作为 WASD 平移、IJKL 逐格选位、方向键缩放与旋转镜头、Q/E 旋转地块、Y 切换任务标记高亮、Enter/空格放置、Esc 暂停/返回；方向键短按一步，长按连续变化。`hexhaven.exe --smoke` 绘制 43 帧，检查 Normal 进场与暂停、创造模式建造、替换、移动、删除、撤销重做、物件库与工具面板、光照面板、OBJ 导出、PNG 截图、保存退出与继续建造。使用 `hexhaven.exe --menu-demo` 可自动巡览四个主菜单镜头，按键后转为手动操作。
+首次构建会下载 SDL2 2.30.8 到 Git 忽略的 `third_party/`；已有同名压缩包时直接使用。CMake 将 `SDL2.dll` 与所需 MinGW 运行库复制到程序运行目录。菜单用左右键选择、Enter/空格进入、Esc 返回或退出。Normal 入口可继续游戏、随机新局、逐位输入 8 位种子或浏览我的对局；覆盖已有对局前需确认。键盘操作为 WASD 平移、IJKL 逐格选位、方向键缩放与旋转镜头、Q/E 旋转地块、Y 切换任务标记高亮、Enter/空格放置、Esc 暂停/返回；方向键短按一步，长按连续变化。`hexhaven.exe --smoke` 绘制 45 帧，检查 Normal 进场与暂停、创造模式建造、替换、移动、删除、撤销重做、物件库与工具面板、光照面板、OBJ 导出、PNG 截图、保存退出与继续建造、开发者面板和关闭记录。使用 `hexhaven.exe --menu-demo` 可自动巡览四个主菜单镜头，按键后转为手动操作。
 
 ## 掌机构建与部署
 

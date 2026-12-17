@@ -1,5 +1,6 @@
 #pragma once
 #include "app/app_state.hpp"
+#include "app/performance.hpp"
 #include "scene/camera.hpp"
 #include "scene/menu_scene.hpp"
 #include "app/normal_flow.hpp"
@@ -29,6 +30,8 @@ class Renderer {
   bool capture_thumbnail(const CreativeMapData&,CreativeThumbnail&);
   bool capture_screenshot(int width, int height, std::vector<unsigned char>& rgba);
   bool scene_models(std::map<std::string, std::vector<ModelVertex>>& models, std::string& error) const;
+  void monitor(FrameStats* stats) { stats_=stats; }
+  void draw_performance(const Performance&,int width,int height);
   void shutdown();
   void enter_materials() { selected_pack_ = active_pack_; }
   void move_material(int step);
@@ -165,6 +168,9 @@ class Renderer {
   std::array<GLuint, 6> textures_{};
   std::vector<GpuMesh> board_batches_;
   std::size_t board_batch_count_ = 0;
+  FrameStats* stats_=nullptr;
+  GpuMesh overlay_gpu_;
+  std::array<std::string,3> overlay_lines_{};
   GpuMesh current_gpu_, next_gpu_, marker_gpu_, hud_gpu_, award_gpu_;
   std::bitset<landmarks.size()> cached_unlocks_;
   std::size_t cached_board_size_ = 0;
