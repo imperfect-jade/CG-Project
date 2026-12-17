@@ -46,7 +46,7 @@ int main() {
   assert(near(e.objects[0].specular, .35f));
 
   e.set_light_direction(1.f, 2.f, 3.f);
-  assert(e.lighting.direction == std::array<float, 3>({1.f, 2.f, 3.f}));
+  assert((e.lighting.direction == std::array<float, 3>{1.f, 2.f, 3.f}));
   const auto normalized = e.lighting.normalized_direction();
   const float length = std::sqrt(normalized[0] * normalized[0] +
                                  normalized[1] * normalized[1] +

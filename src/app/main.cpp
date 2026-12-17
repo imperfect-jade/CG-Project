@@ -263,6 +263,15 @@ int main(int argc, char** argv) {
              event.cbutton.button==SDL_CONTROLLER_BUTTON_B)) entrance={};
         continue;
       }
+      if (state.screen==Screen::Editor && state.editor.photo_mode) {
+        if ((event.type==SDL_KEYDOWN && !event.key.repeat &&
+             (event.key.keysym.sym==SDLK_ESCAPE || event.key.keysym.sym==SDLK_p)) ||
+            (event.type==SDL_CONTROLLERBUTTONDOWN &&
+             event.cbutton.button==(trimui_buttons ? SDL_CONTROLLER_BUTTON_A : SDL_CONTROLLER_BUTTON_B)))
+          state.editor.toggle_photo();
+        if (event.type==SDL_KEYDOWN || event.type==SDL_CONTROLLERBUTTONDOWN ||
+            event.type==SDL_CONTROLLERAXISMOTION) continue;
+      }
       if (event.type == SDL_KEYDOWN && !event.key.repeat) {
         const auto key=event.key.keysym.sym;
         if (state.screen==Screen::Editor && (event.key.keysym.mod & KMOD_CTRL) &&
@@ -288,7 +297,7 @@ int main(int argc, char** argv) {
           case SDLK_HOME: if (state.screen==Screen::Editor) center_editor(); break;
           case SDLK_p:
             if (state.screen==Screen::Editor && state.editor.panel==BuildPanel::Map)
-              state.editor.photo_mode=!state.editor.photo_mode;
+              state.editor.toggle_photo();
             break;
           case SDLK_1: case SDLK_2: case SDLK_3: case SDLK_4: case SDLK_5: case SDLK_6: case SDLK_7:
             if (state.screen==Screen::Editor && state.editor.panel==BuildPanel::Map)
@@ -396,7 +405,7 @@ int main(int argc, char** argv) {
       if (pan_length > 1.0f) { right /= pan_length; forward /= pan_length; }
       if (editing) camera.pan(right, forward, seconds, {});
       else camera.pan(right, forward, seconds, flow.game()->board());
-      if (cursor_x * cursor_x + cursor_y * cursor_y > 0.20f) {
+      if (!(editing && state.editor.photo_mode) && cursor_x * cursor_x + cursor_y * cursor_y > 0.20f) {
         cursor_repeat -= seconds;
         if (!cursor_held || cursor_repeat <= 0.0f) {
           const int direction = stick_direction(cursor_x, cursor_y, camera.azimuth);

@@ -51,7 +51,7 @@ void Camera::pan(float right, float forward, float seconds, const std::vector<Pl
 
 void Camera::orbit(float radians) { azimuth += radians; }
 
-void Camera::zoom(float steps) { distance = std::clamp(distance - steps * 0.5f, 3.0f, 14.0f); }
+void Camera::zoom(float steps) { distance = std::clamp(distance - steps * 0.5f, 3.0f, std::max(14.0f, distance)); }
 
 void Camera::fit(const std::vector<PlacedTile>& board) {
   if (board.empty()) { *this = Camera{}; return; }

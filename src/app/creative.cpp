@@ -63,10 +63,11 @@ void Creative::change_category(int step) {
 void Creative::navigate(int dx,int dy) {
   if (panel==BuildPanel::Tools) {
     const int first=static_cast<int>(first_tool());
-    const int count=static_cast<int>(BuildTool::Fit)+1-first;
+    const int count=static_cast<int>(BuildTool::Photo)+1-first;
     tool=static_cast<BuildTool>(first+(static_cast<int>(tool)-first+dx-dy+count)%count);
   } else if (panel==BuildPanel::ReplaceChoice) {
     replace_choice=(replace_choice+dx-dy+3)%3;
+    ++revision;
   } else if (panel==BuildPanel::Assign) {
     assign_slot=(assign_slot+dx-dy+7)%7;
   } else if (browsing() && !choices.empty()) {
@@ -151,10 +152,35 @@ const Tile* Creative::placed_at_cursor() const {
 }
 
 std::vector<PlacedTile> Creative::preview_board() const {
+  if (photo_mode) return board;
   auto pieces=board;
   if (staging()) pieces.erase(pieces.begin()+source_index);
   if (!placed_at_cursor()) pieces.push_back({cursor,preview()});
   return pieces;
+}
+
+bool Creative::hidden_by_preview(const SceneObject& object) const {
+  return staging() && object.tile && *object.tile==board[source_index].coord;
+}
+
+// Only temporary and inseparable parts go here. Keep the editable list and undo history intact.
+std::vector<SceneObject> Creative::preview_extras(const std::vector<PlacedTile>& pieces) const {
+  std::vector<SceneObject> result;
+  if (!photo_mode && !placed_at_cursor()) {
+    if ((panel==BuildPanel::Move && keep_scenery(board[source_index],preview())) ||
+        (panel==BuildPanel::ReplaceChoice && replace_choice==0)) {
+      for (const auto& object : objects) if (hidden_by_preview(object)) {
+        result.push_back(object);
+        result.back().tile=cursor;
+      }
+    } else result=defaults_for(preview(),cursor);
+  }
+  if (decorations) for (const auto& piece : pieces) {
+    if (piece.tile.template_index<base_template_count) continue;
+    auto parts=default_scene_objects(piece.tile,piece.coord,*decorations,true);
+    result.insert(result.end(),parts.begin(),parts.end());
+  }
+  return result;
 }
 
 std::size_t Creative::object_index(int id) const {
@@ -235,9 +261,12 @@ void Creative::redo() {
 
 void Creative::update_tile(std::size_t index, const PlacedTile& after) {
   if (index>=board.size() || same_tile(board[index],after)) return;
-  Edit edit;
-  edit.tiles.push_back({index,board[index],after});
-  commit(std::move(edit));
+  replace_tile(index,after,keep_scenery(board[index],after.tile));
+}
+
+bool Creative::keep_scenery(const PlacedTile& before, const Tile& after) const {
+  // A snapped bend can require a different bank layout. Never overwrite edited scenery.
+  return before.tile.edges==after.edges || scenery_modified(before.coord);
 }
 
 std::vector<SceneObject> Creative::defaults_for(const Tile& tile, HexCoord coord) const {
@@ -305,12 +334,10 @@ void Creative::delete_tile(std::size_t index) {
   commit(std::move(edit));
 }
 
-void Creative::apply_replace(bool preserve) {
-  if (source_index>=board.size()) return;
-  const auto old=board[source_index];
-  const PlacedTile after{cursor,preview()};
+void Creative::replace_tile(std::size_t index, const PlacedTile& after, bool preserve) {
+  const auto old=board[index];
   Edit edit;
-  edit.tiles.push_back({source_index,old,after});
+  edit.tiles.push_back({index,old,after});
   const auto bound=bound_object_indices(old.coord);
   if (preserve) {
     if (!(after.coord==old.coord)) {
@@ -384,7 +411,7 @@ bool Creative::enabled(BuildTool action) const {
   if (action==BuildTool::Redo) return applied<history.size();
   if (action==BuildTool::Grid) return true;
   if (action==BuildTool::RiverSnap) return true;
-  if (action==BuildTool::Fit) return true;
+  if (action==BuildTool::Fit || action==BuildTool::Photo) return true;
   return placed_at_cursor()!=nullptr;
 }
 
@@ -424,6 +451,7 @@ void Creative::use_tool() {
     case BuildTool::Grid: show_grid=!show_grid; break;
     case BuildTool::RiverSnap: river_snap=!river_snap; snap_valid=false; ++revision; break;
     case BuildTool::Fit: fit_requested=true; break;
+    case BuildTool::Photo: toggle_photo(); break;
   }
 }
 
@@ -434,8 +462,7 @@ void Creative::confirm() {
     panel=BuildPanel::Map;
     delete_tile(index);
   } else if (panel==BuildPanel::ReplaceChoice) {
-    if (replace_choice==0) apply_replace(true);
-    else if (replace_choice==1) apply_replace(false);
+    if (replace_choice!=2) replace_tile(source_index,{cursor,preview()},replace_choice==0);
     else if (source_index<board.size()) cursor=board[source_index].coord;
     panel=BuildPanel::Map;
     ++revision;
@@ -447,25 +474,9 @@ void Creative::confirm() {
       ++revision;
       return;
     }
-    const auto before=board[source_index];
     const PlacedTile after{cursor,preview()};
-    if (panel==BuildPanel::Replace) {
-      apply_replace(false);
-      panel=BuildPanel::Map;
-      return;
-    }
-    if (!same_tile(before,after)) {
-      Edit edit;
-      edit.tiles.push_back({source_index,before,after});
-      if (!(before.coord==after.coord)) {
-        for (std::size_t index : bound_object_indices(before.coord)) {
-          auto moved=objects[index];
-          moved.tile=after.coord;
-          edit.objects.push_back({index,objects[index],moved});
-        }
-      }
-      commit(std::move(edit));
-    }
+    if (panel==BuildPanel::Replace) replace_tile(source_index,after,false);
+    else update_tile(source_index,after);
     panel=BuildPanel::Map;
     ++revision;
   } else if (panel==BuildPanel::Map) {
@@ -557,6 +568,7 @@ bool Creative::cycle_object(int step) {
 }
 
 int Creative::add_scene_object(SceneObject object) {
+  if (object.resource.rfind("landmark.",0)==0) return 0;
   if (object.position[1] == 0.f) object.position[1] = .14f;
   if (!object.tile) {
     if (tile_at(cursor)) object.tile=cursor;

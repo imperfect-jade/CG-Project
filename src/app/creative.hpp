@@ -10,7 +10,7 @@
 
 enum class BuildPanel { Map, Library, Assign, Tools, Move, ReplaceLibrary, Replace, ReplaceChoice, ConfirmDelete, Leave };
 
-enum class BuildTool { Copy, Replace, Delete, Undo, Redo, Grid, RiverSnap, Fit };
+enum class BuildTool { Copy, Replace, Delete, Undo, Redo, Grid, RiverSnap, Fit, Photo };
 
 struct Creative {
   static constexpr int columns = 4, page_size = 8;
@@ -38,6 +38,7 @@ struct Creative {
   void set_decoration_layout(const DecorationLayout* layout) { decorations = layout; }
   void open_library();
   void open_tools();
+  void toggle_photo() { photo_mode=!photo_mode; ++revision; }
   bool grid_visible() const { return show_grid && !photo_mode; }
   bool slots_visible() const { return !photo_mode; }
   bool browsing() const { return panel==BuildPanel::Library || panel==BuildPanel::ReplaceLibrary; }
@@ -45,6 +46,8 @@ struct Creative {
   bool can_move_cursor() const { return panel==BuildPanel::Map || panel==BuildPanel::Move; }
   const Tile& preview() const;
   std::vector<PlacedTile> preview_board() const;
+  bool hidden_by_preview(const SceneObject& object) const;
+  std::vector<SceneObject> preview_extras(const std::vector<PlacedTile>& pieces) const;
   DeckSnapshot deck_snapshot() const { return build_deck_snapshot(board); }
   BuildTool tool = BuildTool::Copy;
   BuildTool first_tool() const { return placed_at_cursor()?BuildTool::Copy:BuildTool::Undo; }
@@ -115,7 +118,8 @@ struct Creative {
   void update_tile(std::size_t index, const PlacedTile& after);
   void delete_tile(std::size_t index);
   bool delete_needs_confirmation(std::size_t index) const;
-  void apply_replace(bool preserve);
+  bool keep_scenery(const PlacedTile& before, const Tile& after) const;
+  void replace_tile(std::size_t index, const PlacedTile& after, bool preserve);
   void add_default_objects(Edit& edit, const Tile& tile, HexCoord coord, std::size_t first_index);
   std::vector<PlacedTile> adjacency_board() const;
   void sync_candidate() const;

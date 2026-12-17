@@ -56,7 +56,7 @@ void bind_object(SceneObject& object, HexCoord coord, const std::vector<PlacedTi
 }
 
 std::vector<SceneObject> default_scene_objects(const Tile& tile, HexCoord coord,
-                                               const DecorationLayout& layout) {
+                                               const DecorationLayout& layout, bool fixed_parts) {
   const auto pose = decoration_pose(tile, tile.landmark_id());
   const auto found = layout.find(pose.key);
   if (found == layout.end()) return {};
@@ -64,6 +64,7 @@ std::vector<SceneObject> default_scene_objects(const Tile& tile, HexCoord coord,
   std::vector<SceneObject> result;
   result.reserve(found->second.size());
   for (const auto& instance : found->second) {
+    if ((instance.model.rfind("landmark.", 0) == 0) != fixed_parts) continue;
     SceneObject object;
     object.kind = ObjectKind::Decoration;
     object.resource = instance.model;

@@ -43,4 +43,4 @@ ObjectTransform object_transform(const SceneObject& object, const std::vector<Pl
 void unbind_object(SceneObject& object, const std::vector<PlacedTile>& board);
 void bind_object(SceneObject& object, HexCoord coord, const std::vector<PlacedTile>& board);
 std::vector<SceneObject> default_scene_objects(const Tile& tile, HexCoord coord,
-                                               const DecorationLayout& layout);
+                                               const DecorationLayout& layout, bool fixed_parts = false);

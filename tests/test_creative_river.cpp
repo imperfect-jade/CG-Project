@@ -20,7 +20,7 @@ int main() {
   e.select_slot(2);
   e.cursor = {0, 1};
   assert(e.place());
-  assert(e.board.size() == 1 && e.board[0].coord == HexCoord{0, 1});
+  assert((e.board.size() == 1 && e.board[0].coord == HexCoord{0, 1}));
 
   e.select_slot(3);
   e.cursor = {};
@@ -70,6 +70,24 @@ int main() {
   assert(cycle.preview().edges == tile_definition(18).edges);
   assert(cycle.preview().rotation == oracle.rotation);
 
+  // A new route updates untouched bank props together with the terrain.
+  DecorationLayout banks;
+  banks["GGRGGR"]={{"straight"}};
+  banks["GGRGRG"]={{"bend"}};
+  banks["GGRRGG"]={{"corner"}};
+  Creative river;
+  river.set_decoration_layout(&banks);
+  river.start({});
+  river.select_slot(3);
+  assert(river.place() && river.objects.front().resource=="straight");
+  river.board.push_back({hex_neighbors[2], lake()});
+  river.board.push_back({hex_neighbors[3], lake()});
+  river.river_snap=true;
+  river.rotate(1);
+  assert(!river.scenery_modified({}));
+  river.undo();
+  assert(river.objects.size()==1 && river.objects.front().resource=="straight");
+
   // Moving an already adapted river with snap off preserves its actual shape.
   Creative move;
   move.start({});
@@ -87,10 +105,10 @@ int main() {
   move.cursor = {4, -2};
   assert(move.preview().edges == adapted.edges && move.preview().rotation == adapted.rotation);
   move.confirm();
-  assert(move.panel == BuildPanel::Map && move.board.back().coord == HexCoord{4, -2});
+  assert((move.panel == BuildPanel::Map && move.board.back().coord == HexCoord{4, -2}));
   assert(move.board.back().tile.edges == adapted.edges);
   move.undo();
-  assert(move.board.back().coord == HexCoord{} && move.board.back().tile.edges == adapted.edges);
+  assert((move.board.back().coord == HexCoord{} && move.board.back().tile.edges == adapted.edges));
 
   // Rotating an existing river in place with snap on reuses orient_river.
   Creative rotate;

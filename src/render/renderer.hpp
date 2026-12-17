@@ -106,11 +106,13 @@ class Renderer {
   void upload_board(const std::vector<PlacedTile>& placed);
   void draw_board(const std::vector<PlacedTile>& placed, bool with_decorations = true);
   std::vector<PlacedTile> editor_preview_;
+  std::vector<SceneObject> editor_extras_;
   void draw_library(const Creative& editor,int width,int height);
   void thumbnail(int id,float x,float y,float size,int width,int height);
   unsigned cached_revision_ = 0;
   int cached_brush_ = -1;
   int cached_rotation_ = -1;
+  std::array<char,6> editor_edges_{};
   void prepare_tiles(const GameSession& game, bool joined);
   void draw_normal(const NormalFlow& flow, const Camera& camera, int width, int height,
                    float award_time, const BoardEntrance& entrance);

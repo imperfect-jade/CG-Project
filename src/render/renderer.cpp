@@ -1206,14 +1206,16 @@ void Renderer::draw_editor(const AppState& state, const Camera& camera, int widt
   const auto& preview=e.preview();
   const Tile& current=occupied?*occupied:preview;
   // Include the preview in adjacency for both sides of every shared edge.
-  if (cached_brush_!=preview.template_index || cached_rotation_!=preview.rotation ||
+  if (cached_brush_!=preview.template_index || cached_rotation_!=preview.rotation || editor_edges_!=preview.edges ||
       cached_revision_!=e.revision || !(cached_cursor_==cell)) {
     editor_preview_=e.preview_board();
+    editor_extras_=e.preview_extras(editor_preview_);
     upload_board(editor_preview_);
     cached_revision_=e.revision;
     cached_cursor_=cell;
     cached_brush_=preview.template_index;
     cached_rotation_=preview.rotation;
+    editor_edges_=preview.edges;
     cached_draw_count_=-1; // Normal shares the board buffers.
   }
   gl_.enable(GL_DEPTH_TEST);
@@ -1223,6 +1225,7 @@ void Renderer::draw_editor(const AppState& state, const Camera& camera, int widt
   gl_.uniform1(terrain_unlit_,0);
   draw_board(editor_preview_, false);
   draw_objects(e);
+  if (e.photo_mode) return;
   gl_.uniform1(terrain_rotation_,0);
   gl_.uniform1(terrain_unlit_,1);
   gl_.uniform3(terrain_offset_,x,.165f,z);
@@ -1270,7 +1273,7 @@ void Renderer::draw_editor(const AppState& state, const Camera& camera, int widt
     for (int i=0;i<3;++i) {
       const float y=.09f-.16f*i;
       if (e.replace_choice==i) rounded_panel(hud,-.71f,y-.07f,1.42f,.14f,.03f,aspect,honey);
-      sign_text(hud,title_glyphs_,options[i],-.62f,y,.0040f,aspect,e.replace_choice==i?pine:parchment);
+      sign_text(hud,title_glyphs_,options[i],0,y,.0040f,aspect,e.replace_choice==i?pine:parchment);
     }
 #ifdef _WIN32
     sign_text(hud,title_glyphs_,U"上下选择    ENTER 确认    ESC 取消",0,-.32f,.0032f,aspect,parchment);
@@ -1284,19 +1287,19 @@ void Renderer::draw_editor(const AppState& state, const Camera& camera, int widt
   }
   if (e.panel==BuildPanel::Tools) {
     const int first=static_cast<int>(e.first_tool());
-    const int count=static_cast<int>(BuildTool::Fit)+1-first;
-    const float top=.63f, bottom=top-.155f*count-.24f;
+    const int count=static_cast<int>(BuildTool::Photo)+1-first;
+    const float top=.71f, bottom=top-.134f*count-.24f;
     rounded_panel(hud,-.92f,bottom,.61f,top-bottom,.05f,aspect,pine);
     sign_text(hud,title_glyphs_,occupied?U"地块操作":U"建造工具",-.615f,top-.11f,.0045f,aspect,honey);
     const std::u32string_view labels[]={U"复制",U"替换",U"删除",U"撤销",U"重做",
                                       e.show_grid?U"隐藏网格":U"显示网格",
-                                      e.river_snap?U"关闭河流吸附":U"开启河流吸附",U"镜头取景"};
+                                      e.river_snap?U"关闭河流吸附":U"开启河流吸附",U"镜头取景",U"摄影模式"};
     for (int i=first;i<first+count;++i) {
       const auto action=static_cast<BuildTool>(i);
-      const float y=top-.30f-(i-first)*.155f;
+      const float y=top-.30f-(i-first)*.134f;
       const bool active=e.tool==action;
       const bool enabled=e.enabled(action);
-      if (active) rounded_panel(hud,-.88f,y-.082f,.53f,.164f,.028f,aspect,enabled?honey:ink);
+      if (active) rounded_panel(hud,-.88f,y-.066f,.53f,.132f,.028f,aspect,enabled?honey:ink);
       const auto color=!enabled?Color{.55f,.62f,.59f}:active?pine:parchment;
       sign_text(hud,title_glyphs_,labels[i],-.615f,y,.0043f,aspect,color);
     }
@@ -1499,8 +1502,7 @@ void Renderer::upload_board(const std::vector<PlacedTile>& placed) {
 }
 
 void Renderer::draw_objects(const Creative& e) {
-  if (e.objects.empty()) return;
-  for (const auto& object : e.objects) {
+  auto draw_object = [&](const SceneObject& object) {
     const PropBuffer* props = nullptr;
     if (object.kind == ObjectKind::Primitive) {
       const int index = static_cast<int>(object.primitive);
@@ -1509,8 +1511,8 @@ void Renderer::draw_objects(const Creative& e) {
       const auto found = decorations_.models.find(object.resource);
       if (found != decorations_.models.end()) props = &found->second;
     }
-    if (!props || !props->count) continue;
-    const auto world = object_transform(object, e.board);
+    if (!props || !props->count) return;
+    const auto world = object_transform(object, editor_preview_);
     gl_.uniform3(terrain_offset_, world.position[0], world.position[1], world.position[2]);
     gl_.uniform1(terrain_rotation_, world.rotation);
     gl_.uniform1(terrain_scale_, world.scale);
@@ -1527,7 +1529,10 @@ void Renderer::draw_objects(const Creative& e) {
     gl_.uniform1(specular_, object.specular);
     bind_vertices(props->vertex);
     gl_.draw_arrays(GL_TRIANGLES, 0, props->count);
-  }
+  };
+  for (const auto& object : e.objects)
+    if (!e.hidden_by_preview(object)) draw_object(object);
+  for (const auto& object : editor_extras_) draw_object(object);
   gl_.uniform3(terrain_offset_, 0, 0, 0);
   gl_.uniform1(terrain_rotation_, 0);
   gl_.uniform1(terrain_scale_, 1);

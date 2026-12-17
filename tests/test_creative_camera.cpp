@@ -27,6 +27,12 @@ int main() {
   assert(near(camera.target[0], 1.7320508f * 4.f));
   assert(near(camera.target[2], 0.f));
   assert(camera.distance > 4.f && camera.distance <= 60.f);
+  const auto fitted = camera.distance;
+  assert(fitted > 14.f);
+  camera.zoom(0.f);
+  assert(near(camera.distance, fitted));
+  camera.zoom(1.f);
+  assert(near(camera.distance, fitted - .5f));
   const float half_span = 1.7320508f * 4.f + 1.f;
   // Ground-plane radius must fit inside the vertical half-field of view.
   assert(camera.distance * .577f > half_span);
@@ -52,9 +58,13 @@ int main() {
   e.show_grid = false;
   assert(!e.grid_visible() && e.slots_visible());
   e.show_grid = true;
-  e.photo_mode = true;
+  assert(e.preview_board().size()==1);
+  e.open_tools();
+  e.tool=BuildTool::Photo;
+  e.confirm();
+  assert(e.photo_mode && e.preview_board().empty());
   assert(!e.grid_visible() && !e.slots_visible());
-  e.photo_mode = false;
+  e.toggle_photo();
   assert(e.grid_visible() && e.slots_visible());
   return 0;
 }

@@ -229,6 +229,31 @@ void test_move_carries_bound_objects() {
 }
 
 int main() {
+  {
+    auto layout = sample_layout();
+    layout["landmark.town_hall"] = {{"landmark.town_hall"}, {"tree.conifer"}};
+    Creative e;
+    e.set_decoration_layout(&layout);
+    PlayerProfile profile;
+    profile.unlocked.set();
+    e.start(profile);
+    assert(e.preview_extras(e.preview_board()).size()==2 && e.objects.empty());
+    e.brush=Tile{tile_definition(base_template_count).edges,base_template_count};
+    assert(e.place());
+    assert(e.objects.size()==1 && e.objects.front().resource=="tree.conifer");
+    e.confirm();
+    e.cursor={2,1};
+    auto moving=e.preview_extras(e.preview_board());
+    assert(moving.size()==2 && e.hidden_by_preview(e.objects.front()));
+    for (const auto& object : moving) assert(object.tile==e.cursor);
+    e.confirm();
+    assert(e.clear_scenery(e.cursor) && e.objects.empty());
+    auto fixed=e.preview_extras(e.preview_board());
+    assert(fixed.size()==1 && fixed.front().resource=="landmark.town_hall");
+    assert(!e.add_scene_object(fixed.front()) && e.objects.empty());
+    e.undo();
+    assert(e.objects.size()==1);
+  }
   test_defaults_and_transforms();
   test_clear_and_independent_objects();
   test_replace_branches();
