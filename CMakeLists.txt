@@ -16,7 +16,7 @@ else()
   set(SDL_TARGET PkgConfig::SDL2)
 endif()
 
-add_library(hexhaven_core src/assets/art_pack.cpp src/io/obj_model.cpp src/io/player_profile.cpp src/io/normal_save.cpp
+add_library(hexhaven_core src/assets/art_pack.cpp src/io/obj_model.cpp src/io/player_profile.cpp src/io/normal_save.cpp src/io/creative_map.cpp
   src/scene/decoration.cpp src/scene/hex_mesh.cpp src/scene/terrain_mesh.cpp src/scene/scene_object.cpp src/scene/primitive.cpp
   src/scene/river_mesh.cpp src/scene/camera.cpp
   src/game/landmarks.cpp src/game/rules.cpp src/game/river.cpp src/game/session.cpp src/game/deck_snapshot.cpp
@@ -160,4 +160,16 @@ if(BUILD_TESTING)
     copy_mingw_runtime(test_deck_snapshot)
   endif()
   add_test(NAME deck_snapshot COMMAND test_deck_snapshot)
+  add_executable(test_creative_map tests/test_creative_map.cpp)
+  target_link_libraries(test_creative_map PRIVATE hexhaven_core)
+  if(MINGW)
+    copy_mingw_runtime(test_creative_map)
+  endif()
+  add_test(NAME creative_map COMMAND test_creative_map)
+  add_executable(test_creative_flow tests/test_creative_flow.cpp)
+  target_link_libraries(test_creative_flow PRIVATE hexhaven_core)
+  if(MINGW)
+    copy_mingw_runtime(test_creative_flow)
+  endif()
+  add_test(NAME creative_flow COMMAND test_creative_flow)
 endif()

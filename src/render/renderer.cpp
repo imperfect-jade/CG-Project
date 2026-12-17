@@ -156,6 +156,7 @@ using Color = std::array<float, 3>;
 constexpr Color parchment{1.0f, 0.95f, 0.83f};
 constexpr Color ink{0.12f, 0.26f, 0.24f};
 constexpr Color pine{0.10f, 0.21f, 0.21f};
+constexpr Color honey{1,.81f,.41f};
 
 // Rounded silhouette in screen coordinates, with circular corners in display pixels.
 void rounded_panel(TerrainMesh& mesh, float x, float y, float w, float h,
@@ -253,6 +254,17 @@ bool Renderer::init(const std::string& asset_dir, std::string& error) {
   LOAD(disable, glDisable)
   LOAD(blend_func, glBlendFunc)
   LOAD(scissor, glScissor)
+  LOAD(gen_framebuffers, glGenFramebuffers)
+  LOAD(bind_framebuffer, glBindFramebuffer)
+  LOAD(framebuffer_texture, glFramebufferTexture2D)
+  LOAD(framebuffer_renderbuffer, glFramebufferRenderbuffer)
+  LOAD(check_framebuffer, glCheckFramebufferStatus)
+  LOAD(delete_framebuffers, glDeleteFramebuffers)
+  LOAD(gen_renderbuffers, glGenRenderbuffers)
+  LOAD(bind_renderbuffer, glBindRenderbuffer)
+  LOAD(renderbuffer_storage, glRenderbufferStorage)
+  LOAD(delete_renderbuffers, glDeleteRenderbuffers)
+  LOAD(read_pixels, glReadPixels)
 #undef LOAD
 
   auto compile = [&](GLenum type, const std::string& file) -> GLuint {
@@ -345,6 +357,7 @@ bool Renderer::init(const std::string& asset_dir, std::string& error) {
   upload(menu_sky_,sky);
   packs_ = discover_art_packs(assets/"packs");
   layout_ = assets/"layouts"/"countryside.json";
+  try { layout_data_ = read_decoration_layout(layout_); } catch (const std::exception&) {}
   preference_ = assets.parent_path()/"selected_pack.txt";
   std::string preferred;
   std::ifstream settings(preference_);
@@ -736,7 +749,7 @@ void Renderer::draw_sky(float opacity) {
 namespace {
 void hang_signs(TerrainMesh& mesh, const std::vector<unsigned char>& font,
                 const MenuScene& scene, MenuLayer layer, int item, const NormalFlow& flow,
-                const Matrix& mvp, float aspect) {
+                const Matrix& mvp, float aspect, bool lawn_continue = false) {
   const bool lawn=layer==MenuLayer::Lawn;
   const bool roof=layer==MenuLayer::Roof;
   const bool paused=layer==MenuLayer::Pause;
@@ -749,7 +762,7 @@ void hang_signs(TerrainMesh& mesh, const std::vector<unsigned char>& font,
   const float cx=paused ? base : std::clamp((mvp[0]*x+mvp[4]*y+mvp[8]*z+mvp[12])/w,base-.015f,base+.015f);
   const float top=paused ? pose.height : std::clamp((mvp[1]*x+mvp[5]*y+mvp[9]*z+mvp[13])/w,pose.height-.02f,pose.height+.02f);
   const Color brass{.99f,.73f,.29f}, wood{.38f,.23f,.14f}, gold{1,.86f,.51f};
-  const int count=roof||paused?3:lawn||seed?2:flow.entry_count();
+  const int count=roof||paused?3:seed?2:lawn?(lawn_continue?3:2):flow.entry_count();
   auto pin=[&](float u,float v,float size) {
     rounded_panel(mesh,u-size/aspect,v-size,2*size/aspect,2*size,size,aspect,wood);
     rounded_panel(mesh,u-.71f*size/aspect,v-.57f*size,1.42f*size/aspect,1.42f*size,size,aspect,brass);
@@ -800,7 +813,8 @@ void hang_signs(TerrainMesh& mesh, const std::vector<unsigned char>& font,
       std::u32string_view label;
       if (seed) label=U"输入种子";
       else if (paused) label=i==0?U"继续游戏":i==1?U"保存对局":U"返回主菜单";
-      else if (lawn) label=i==0?U"新建世界":U"我的世界";
+      else if (lawn) label=lawn_continue ? (i==0?U"继续建造":i==1?U"新建世界":U"我的世界")
+                                        : (i==0?U"新建世界":U"我的世界");
       else if (roof) label=settings[i];
       else label=options[i+4-count];
       sign_text(mesh,font,label,0,.005f,.0055f+lift*.0006f,aspect,print);
@@ -947,7 +961,7 @@ void Renderer::draw_save_prompt(const NormalFlow& flow,int width,int height) {
   gl_.uniform1(terrain_unlit_,1);
   gl_.uniform1(terrain_opacity_,1);
   TerrainMesh panel;
-  rounded_panel(panel,-1,-1,2,2,0,aspect,pine);
+  append_box(panel,-1,-1,2,2,pine);
   gl_.enable(GL_BLEND);
   gl_.blend_func(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA);
   gl_.uniform1(terrain_opacity_,.72f);
@@ -974,6 +988,63 @@ void Renderer::draw_save_prompt(const NormalFlow& flow,int width,int height) {
     const bool selected=i==flow.choice();
     if (selected) rounded_panel(panel,-.42f,y-.094f,.84f,.19f,.04f,aspect,pine);
     label(choices[i],y+.009f,.00495f,selected?parchment:ink);
+  }
+  upload(hud_gpu_,panel);
+  draw_mesh(hud_gpu_,false);
+  gl_.enable(GL_DEPTH_TEST);
+}
+
+void Renderer::draw_world_prompt(const AppState& state,int width,int height) {
+  if (width<=0 || height<=0 || state.world_prompt==WorldPrompt::None) return;
+  const float aspect=float(width)/height;
+  gl_.viewport(0,0,width,height);
+  gl_.use_program(terrain_program_);
+  gl_.disable(GL_DEPTH_TEST);
+  const Matrix identity={1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1};
+  gl_.uniform_matrix(terrain_mvp_,1,GL_FALSE,identity.data());
+  gl_.uniform3(terrain_offset_,0,0,0);
+  gl_.uniform3(terrain_tint_,1,1,1);
+  gl_.uniform1(terrain_scale_,1);
+  gl_.uniform1(terrain_rotation_,0);
+  gl_.uniform1(terrain_unlit_,1);
+  gl_.uniform1(terrain_opacity_,1);
+  TerrainMesh panel;
+  append_box(panel,-1,-1,2,2,pine);
+  gl_.enable(GL_BLEND);
+  gl_.blend_func(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA);
+  gl_.uniform1(terrain_opacity_,.72f);
+  upload(hud_gpu_,panel);
+  draw_mesh(hud_gpu_,false);
+  gl_.disable(GL_BLEND);
+  gl_.uniform1(terrain_opacity_,1);
+  panel={};
+  rounded_panel(panel,-.625f,-.639f,1.25f,1.265f,.07f,aspect,pine);
+  rounded_panel(panel,-.61f,-.60f,1.22f,1.21f,.06f,aspect,parchment);
+  auto label=[&](std::u32string_view text,float y,float px,Color color) {
+    sign_text(panel,title_glyphs_,text,0,y,px,aspect,color);
+  };
+  int number=0;
+  if (state.worlds_selection>0 &&
+      state.worlds_selection<=static_cast<int>(state.worlds.size()))
+    number=state.worlds[state.worlds_selection-1].number;
+  const auto name=creative_world_name(number);
+  const bool remove=state.world_prompt==WorldPrompt::Delete;
+  const auto title=remove ? U"删除 "+name+U"？" : U"管理 "+name;
+  label(title,.448f,.0052f,pine);
+  label(!state.creative_message.empty()?state.creative_message:
+        remove?U"删除后无法恢复，地图文件与缩略图将一并移除":
+               U"复制会生成一个自动编号的新世界",.266f,.0037f,{.55f,.26f,.12f});
+  const std::u32string_view choices[]={remove?U"确认删除":U"复制世界",
+                                       remove?U"取消":U"删除世界",
+                                       remove?U"":U"取消"};
+  const int count=remove?2:3;
+  const int selected=remove?state.world_delete_choice:state.world_manage_choice;
+  for (int i=0;i<count;++i) {
+    const float y=.052f-i*.224f;
+    const bool active=i==selected;
+    if (active) rounded_panel(panel,-.42f,y-.094f,.84f,.19f,.04f,aspect,
+                              remove&&i==0?Color{.55f,.20f,.12f}:pine);
+    label(choices[i],y+.009f,.00495f,active?parchment:ink);
   }
   upload(hud_gpu_,panel);
   draw_mesh(hud_gpu_,false);
@@ -1095,27 +1166,96 @@ void Renderer::draw_menu(const AppState& state, const NormalFlow& flow, int widt
     label(asking?U"A 确认    B 取消":U"上下选择   A 打开   X 删除   B 返回",0,-.85f,.00385f,parchment);
 #endif
   } else if (state.screen==Screen::Worlds) {
+    struct ThumbQuad { GLuint texture; float x, y, w, h; };
     sign_text(panel,title_glyphs_,U"我的世界",-.694f,.842f,.0044f,aspect,parchment);
-    rounded_panel(panel,-.91f,-.39f,.83f,.91f,.06f,aspect,parchment);
-    sign_text(panel,title_glyphs_,U"暂无保存的世界",-.495f,.34f,.0047f,aspect,pine);
-    rounded_panel(panel,-.84f,-.30f,.69f,.49f,.04f,aspect,pine);
-    append_box(panel,-.553f,.019f,.116f,.023f,{1,.79f,.29f});
-    append_box(panel,-.504f,-.045f,.018f,.15f,{1,.79f,.29f});
-    sign_text(panel,title_glyphs_,U"新建世界",-.495f,-.17f,.0054f,aspect,parchment);
+    rounded_panel(panel,-.92f,-.72f,1.84f,1.41f,.065f,aspect,parchment);
+    auto label=[&](std::u32string_view text,float x,float y,float px,Color color) {
+      sign_text(panel,title_glyphs_,text,x,y,px,aspect,color);
+    };
+    const int total=static_cast<int>(state.worlds.size())+1;
+    const int first=(state.worlds_selection/4)*4;
+    const float card_w=.82f, card_h=.56f;
+    auto card_x=[](int slot){ return slot%2==0 ? -.88f : .06f; };
+    auto card_y=[](int slot){ return slot/2==0 ? .05f : -.55f; };
+    auto u32=[](int value) {
+      std::u32string text;
+      for (char c : std::to_string(std::max(0,value))) text.push_back(c);
+      return text;
+    };
+    std::vector<ThumbQuad> thumbs;
+    for (int i=first;i<std::min(total,first+4);++i) {
+      const int slot=i-first;
+      const float x=card_x(slot), y=card_y(slot);
+      const bool active=i==state.worlds_selection;
+      const Color panel_color=active?pine:Color{.95f,.92f,.82f};
+      const Color text_color=active?parchment:ink;
+      rounded_panel(panel,x-.012f,y-.012f,card_w+.024f,card_h+.024f,.042f,aspect,
+                    active?honey:Color{.76f,.69f,.54f});
+      rounded_panel(panel,x,y,card_w,card_h,.034f,aspect,panel_color);
+      const float cx=x+card_w*.5f;
+      if (i==0) {
+        const Color accent=active?honey:pine;
+        append_box(panel,cx-.085f,y+.30f,.17f,.026f,accent);
+        append_box(panel,cx-.013f,y+.17f,.026f,.286f,accent);
+        label(U"新建世界",cx,y+.10f,.0045f,text_color);
+        continue;
+      }
+      const auto& entry=state.worlds[i-1];
+      const float th=.32f, tw=th*(4.f/3.f)/aspect;
+      const float tx=x+(card_w-tw)*.5f, ty=y+card_h-.035f-th;
+      rounded_panel(panel,tx-.008f,ty-.008f,tw+.016f,th+.016f,.028f,aspect,
+                    active?Color{.17f,.29f,.29f}:Color{.80f,.84f,.72f});
+      const GLuint tex=world_thumbnail_texture(entry);
+      if (tex) thumbs.push_back({tex,tx,ty,tw,th});
+      else if (!entry.error.empty())
+        label(U"!",cx,ty+th*.5f-.028f,.007f,active?honey:Color{.61f,.20f,.10f});
+      else
+        label(U"空",cx,ty+th*.5f-.025f,.0045f,active?Color{.60f,.70f,.67f}:Color{.45f,.52f,.47f});
+      const auto name=creative_world_name(entry.number);
+      label(name,cx,y+.170f,.0040f,text_color);
+      if (!entry.error.empty()) {
+        label(entry.error,cx,y+.088f,.00345f,active?Color{1,.74f,.62f}:Color{.61f,.20f,.10f});
+      } else {
+        const auto info=U"地块 "+u32(entry.tiles)+U"   物件 "+u32(entry.objects);
+        label(info,cx,y+.086f,.00325f,text_color);
+        using namespace std::chrono;
+        const auto stamp=system_clock::to_time_t(time_point_cast<system_clock::duration>(
+            entry.time-decltype(entry.time)::clock::now()+system_clock::now()+milliseconds(500)));
+        std::ostringstream date;
+        date << std::put_time(std::localtime(&stamp),"%m/%d %H:%M");
+        const float pixel=.0031f;
+        const float width=date.str().size()*6.f*pixel;
+        append_text(panel,date.str(),cx-width*.5f,y+.038f,pixel,
+                    active?Color{.82f,.86f,.80f}:Color{.35f,.42f,.39f});
+      }
+    }
+    if (state.worlds.size()>4) {
+      const int pages=(total+3)/4;
+      const int page=first/4+1;
+      append_text(panel,std::to_string(page)+"/"+std::to_string(pages),.72f,.735f,.006f,pine);
+    }
+    if (!state.creative_message.empty())
+      label(state.creative_message,0,-.755f,.00345f,Color{.61f,.20f,.10f});
+    rounded_panel(panel,-.91f,-.925f,1.82f,.14f,.045f,aspect,pine);
 #ifdef _WIN32
-    rounded_panel(panel,-.91f,-.92f,.87f,.13f,.04f,aspect,pine);
-    append_text(panel,"ENTER OK   ESC BACK",-.86f,-.88f,.007f,parchment);
+    label(U"方向键选择   ENTER 继续   X 管理   ESC 返回",0,-.85f,.00365f,parchment);
 #else
-    rounded_panel(panel,-.91f,-.92f,.64f,.13f,.04f,aspect,pine);
-    append_text(panel,"A OK   B BACK",-.86f,-.88f,.007f,parchment);
+    label(U"方向键选择   A 继续   X 管理   B 返回",0,-.85f,.0038f,parchment);
 #endif
+    upload(hud_gpu_,panel);
+    draw_mesh(hud_gpu_,false);
+    for (const auto& thumb : thumbs)
+      draw_texture_quad(thumb.texture,thumb.x,thumb.y,thumb.w,thumb.h);
+    gl_.enable(GL_DEPTH_TEST);
+    return;
   } else if (layer==MenuLayer::Main) {
     append_text(panel,"HEXHAVEN",-.884f,.811f,.008f,parchment);
     for (int i=0;i<5;++i) paper_tab(panel,i,menu_.lift(i),i==selection,aspect,title_glyphs_);
   } else {
     sign_text(panel,title_glyphs_,layer==MenuLayer::Roof?U"游戏设置":layer==MenuLayer::Lawn?U"创造模式":U"普通模式",
               -.694f,.842f,.0044f,aspect,parchment);
-    hang_signs(panel,title_glyphs_,menu_,layer,item,flow,mvp,aspect);
+    hang_signs(panel,title_glyphs_,menu_,layer,item,flow,mvp,aspect,
+               state.can_continue_creative());
   }
   upload(hud_gpu_,panel);
   draw_mesh(hud_gpu_,false);
@@ -1171,7 +1311,6 @@ std::u32string_view tile_name(int id) {
 }
 
 constexpr Matrix ui_identity={1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1};
-constexpr Color honey{1,.81f,.41f};
 }
 
 void Renderer::thumbnail(int id,float x,float y,float size,int width,int height) {
@@ -1190,6 +1329,164 @@ void Renderer::thumbnail(int id,float x,float y,float size,int width,int height)
   gl_.uniform1(terrain_rotation_,0);
   draw_mesh(mesh,true);
   draw_decorations(tile);
+}
+
+GLuint Renderer::world_thumbnail_texture(const CreativeMapEntry& entry) {
+  if (entry.path.empty()) return 0;
+  const auto key=entry.path.u8string();
+  const auto path=creative_thumbnail_path(entry.path);
+  auto& cached=world_thumbnails_[key];
+  auto clear_cached=[&] {
+    if (cached.texture) gl_.delete_textures(1,&cached.texture);
+    cached={};
+  };
+  std::error_code ec;
+  if (!std::filesystem::exists(path,ec) || ec) {
+    clear_cached();
+    return 0;
+  }
+  const auto time=std::filesystem::last_write_time(path,ec);
+  if (ec) {
+    clear_cached();
+    return 0;
+  }
+  if (cached.texture && cached.time==time) return cached.texture;
+  CreativeThumbnail thumbnail;
+  if (!CreativeMapStore::read_thumbnail(path,thumbnail)) {
+    clear_cached();
+    return 0;
+  }
+  if (cached.texture) gl_.delete_textures(1,&cached.texture);
+  cached={};
+  gl_.gen_textures(1,&cached.texture);
+  gl_.bind_texture(GL_TEXTURE_2D,cached.texture);
+  gl_.tex_image(GL_TEXTURE_2D,0,GL_RGBA,thumbnail.width,thumbnail.height,0,
+                GL_RGBA,GL_UNSIGNED_BYTE,thumbnail.rgba.data());
+  gl_.tex_parameter(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR);
+  gl_.tex_parameter(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
+  gl_.tex_parameter(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE);
+  gl_.tex_parameter(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);
+  cached.time=time;
+  return cached.texture;
+}
+
+void Renderer::draw_texture_quad(GLuint texture,float x,float y,float width,float height) {
+  if (!texture || width<=0 || height<=0) return;
+  TerrainMesh quad;
+  const float xs[]={x,x+width,x,x+width};
+  const float ys[]={y,y,y+height,y+height};
+  const float us[]={0,1,0,1};
+  const float vs[]={0,0,1,1};
+  for (int i=0;i<4;++i)
+    quad.vertices.push_back({{xs[i],ys[i],0},{us[i],vs[i]},{0,1,0},{1,1,1}});
+  quad.indices[4]={0,1,2,1,3,2};
+  upload(thumb_gpu_,quad);
+  gl_.uniform1(terrain_unlit_,1);
+  gl_.uniform1(terrain_rotation_,0);
+  gl_.uniform1(terrain_scale_,1);
+  gl_.uniform3(terrain_offset_,0,0,0);
+  gl_.uniform3(terrain_tint_,1,1,1);
+  gl_.uniform1(terrain_textured_,1);
+  gl_.uniform3(diffuse_,1,1,1);
+  gl_.uniform1(specular_,0);
+  gl_.active_texture(GL_TEXTURE0);
+  gl_.bind_texture(GL_TEXTURE_2D,texture);
+  bind_vertices(thumb_gpu_.vertex);
+  gl_.bind_buffer(GL_ELEMENT_ARRAY_BUFFER,thumb_gpu_.index);
+  gl_.draw_elements(GL_TRIANGLES,thumb_gpu_.count[4],GL_UNSIGNED_SHORT,
+      reinterpret_cast<const void*>(static_cast<std::size_t>(thumb_gpu_.start[4])*sizeof(unsigned short)));
+  gl_.uniform1(terrain_textured_,0);
+}
+
+bool Renderer::capture_thumbnail(const CreativeMapData& map,CreativeThumbnail& thumbnail) {
+  constexpr int width=256, height=192;
+  GLuint texture=0, framebuffer=0, depth=0;
+  gl_.gen_textures(1,&texture);
+  gl_.bind_texture(GL_TEXTURE_2D,texture);
+  gl_.tex_image(GL_TEXTURE_2D,0,GL_RGBA,width,height,0,GL_RGBA,GL_UNSIGNED_BYTE,nullptr);
+  gl_.tex_parameter(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR);
+  gl_.tex_parameter(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
+  gl_.tex_parameter(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE);
+  gl_.tex_parameter(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);
+  gl_.gen_renderbuffers(1,&depth);
+  gl_.bind_renderbuffer(GL_RENDERBUFFER,depth);
+  gl_.renderbuffer_storage(GL_RENDERBUFFER,GL_DEPTH_COMPONENT16,width,height);
+  gl_.gen_framebuffers(1,&framebuffer);
+  gl_.bind_framebuffer(GL_FRAMEBUFFER,framebuffer);
+  gl_.framebuffer_texture(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,texture,0);
+  gl_.framebuffer_renderbuffer(GL_FRAMEBUFFER,GL_DEPTH_ATTACHMENT,GL_RENDERBUFFER,depth);
+  auto cleanup=[&] {
+    gl_.bind_framebuffer(GL_FRAMEBUFFER,0);
+    if (framebuffer) gl_.delete_framebuffers(1,&framebuffer);
+    if (depth) gl_.delete_renderbuffers(1,&depth);
+    if (texture) gl_.delete_textures(1,&texture);
+  };
+  if (gl_.check_framebuffer(GL_FRAMEBUFFER)!=GL_FRAMEBUFFER_COMPLETE) {
+    cleanup();
+    return false;
+  }
+  gl_.viewport(0,0,width,height);
+  gl_.enable(GL_DEPTH_TEST);
+  gl_.clear_color(.55f,.72f,.73f,1.f);
+  gl_.clear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);
+  gl_.use_program(terrain_program_);
+  gl_.active_texture(GL_TEXTURE0);
+  gl_.uniform1(terrain_opacity_,1);
+  gl_.uniform1(terrain_scale_,1);
+  gl_.uniform1(terrain_rotation_,0);
+  gl_.uniform1(silhouette_,0);
+  gl_.uniform1(terrain_textured_,0);
+  gl_.uniform3(terrain_offset_,0,0,0);
+  gl_.uniform3(terrain_tint_,1,1,1);
+  gl_.uniform1(terrain_unlit_,0);
+  gl_.uniform3(diffuse_,1,1,1);
+  gl_.uniform1(specular_,0);
+  const auto light=map.lighting.normalized_direction();
+  gl_.uniform3(terrain_light_dir_,light[0],light[1],light[2]);
+  gl_.uniform3(terrain_light_color_,map.lighting.color[0],map.lighting.color[1],map.lighting.color[2]);
+  gl_.uniform1(terrain_light_intensity_,map.lighting.intensity);
+  Camera camera;
+  if (map.board.empty()) {
+    camera.target={0,0,0};
+    camera.distance=10.f;
+  } else {
+    camera.fit(map.board);
+    camera.azimuth=.32f;
+  }
+  const float aspect=float(width)/height;
+  const float f=1.7320508f;
+  const Matrix projection={f/aspect,0,0,0, 0,f,0,0, 0,0,-1.002002f,-1, 0,0,-.2002002f,0};
+  const auto view=camera.view_matrix(.80f);
+  const auto mvp=multiply(projection,view);
+  gl_.uniform_matrix(terrain_mvp_,1,GL_FALSE,mvp.data());
+  gl_.uniform3(eye_,camera.target[0]+view[2]*camera.distance,
+               view[6]*camera.distance,camera.target[2]+view[10]*camera.distance);
+  editor_preview_=map.board;
+  editor_extras_.clear();
+  for (const auto& piece : map.board) {
+    if (piece.tile.template_index<base_template_count) continue;
+    auto parts=default_scene_objects(piece.tile,piece.coord,layout_data_,true);
+    editor_extras_.insert(editor_extras_.end(),parts.begin(),parts.end());
+  }
+  upload_board(map.board);
+  draw_board(map.board,false);
+  Creative preview;
+  preview.board=map.board;
+  preview.objects=map.objects;
+  preview.panel=BuildPanel::Map;
+  draw_objects(preview);
+  CreativeThumbnail result;
+  result.width=width;
+  result.height=height;
+  result.rgba.resize(static_cast<std::size_t>(width)*height*4);
+  gl_.read_pixels(0,0,width,height,GL_RGBA,GL_UNSIGNED_BYTE,result.rgba.data());
+  cleanup();
+  cached_brush_=-1;
+  cached_revision_=0;
+  cached_cursor_={};
+  cached_draw_count_=-1;
+  thumbnail=std::move(result);
+  return true;
 }
 
 void Renderer::draw_library(const Creative& e,int width,int height) {
@@ -1346,6 +1643,8 @@ void Renderer::draw_editor(const AppState& state, const Camera& camera, int widt
   append_text(hud,std::to_string(e.board.size()),.06f,.826f,.0068f,parchment);
   sign_text(hud,title_glyphs_,U"块",.26f,.85f,.0034f,aspect,parchment);
   if (e.save_error) sign_text(hud,title_glyphs_,U"快捷栏保存失败",0,.68f,.004f,aspect,pine);
+  else if (!state.creative_message.empty())
+    sign_text(hud,title_glyphs_,state.creative_message,0,.68f,.0040f,aspect,pine);
   if (e.panel==BuildPanel::ConfirmDelete) {
     rounded_panel(hud,-.72f,-.26f,1.44f,.52f,.06f,aspect,pine);
     sign_text(hud,title_glyphs_,U"删除地块及绑定物件？",0,.12f,.0046f,aspect,honey);
@@ -1381,13 +1680,13 @@ void Renderer::draw_editor(const AppState& state, const Camera& camera, int widt
   }
   if (e.panel==BuildPanel::Tools) {
     const int first=static_cast<int>(e.first_tool());
-    const int count=static_cast<int>(BuildTool::Photo)+1-first;
+    const int count=static_cast<int>(BuildTool::Save)+1-first;
     const float top=.71f, bottom=top-.134f*count-.24f;
     rounded_panel(hud,-.92f,bottom,.61f,top-bottom,.05f,aspect,pine);
     sign_text(hud,title_glyphs_,occupied?U"地块操作":U"建造工具",-.615f,top-.11f,.0045f,aspect,honey);
     const std::u32string_view labels[]={U"复制",U"替换",U"删除",U"撤销",U"重做",
                                       e.show_grid?U"隐藏网格":U"显示网格",
-                                      e.river_snap?U"关闭河流吸附":U"开启河流吸附",U"镜头取景",U"摄影模式"};
+                                      e.river_snap?U"关闭河流吸附":U"开启河流吸附",U"镜头取景",U"摄影模式",U"保存世界"};
     for (int i=first;i<first+count;++i) {
       const auto action=static_cast<BuildTool>(i);
       const float y=top-.30f-(i-first)*.134f;
@@ -1410,12 +1709,19 @@ void Renderer::draw_editor(const AppState& state, const Camera& camera, int widt
     return;
   }
   if (e.panel==BuildPanel::Leave) {
-    rounded_panel(hud,-.69f,-.27f,1.38f,.54f,.06f,aspect,pine);
-    sign_text(hud,title_glyphs_,U"退出将丢失本次建造",0,.11f,.005f,aspect,honey);
+    rounded_panel(hud,-.69f,-.36f,1.38f,.75f,.06f,aspect,pine);
+    sign_text(hud,title_glyphs_,U"保存本次建造？",0,.26f,.005f,aspect,honey);
+    const std::u32string_view choices[]={U"保存并退出",U"不保存退出",U"继续建造"};
+    for (int i=0;i<3;++i) {
+      const float y=.105f-i*.145f;
+      const bool active=e.leave_choice==i;
+      if (active) rounded_panel(hud,-.50f,y-.068f,1.0f,.136f,.032f,aspect,honey);
+      sign_text(hud,title_glyphs_,choices[i],0,y,.0042f,aspect,active?pine:parchment);
+    }
 #ifdef _WIN32
-    sign_text(hud,title_glyphs_,U"ENTER 放弃退出    ESC 继续建造",0,-.11f,.0039f,aspect,parchment);
+    sign_text(hud,title_glyphs_,U"上下选择    ENTER 确认    ESC 取消",0,-.31f,.0033f,aspect,parchment);
 #else
-    sign_text(hud,title_glyphs_,U"A 放弃退出    B 继续建造",0,-.11f,.0039f,aspect,parchment);
+    sign_text(hud,title_glyphs_,U"上下选择    A 确认    B 取消",0,-.31f,.0035f,aspect,parchment);
 #endif
     upload(hud_gpu_,hud);
     draw_mesh(hud_gpu_,false);
@@ -1490,7 +1796,11 @@ void Renderer::shutdown() {
   for (auto& tile : catalog_tiles_) release(tile);
   for (auto& ring : grid_rings_) release(ring);
   for (GpuMesh* gpu : {&current_gpu_, &next_gpu_, &marker_gpu_,
-                       &hud_gpu_, &award_gpu_, &backdrop_quad_, &menu_ground_, &menu_sky_, &plinth_}) release(*gpu);
+                       &hud_gpu_, &award_gpu_, &backdrop_quad_, &menu_ground_, &menu_sky_, &plinth_,
+                       &thumb_gpu_}) release(*gpu);
+  for (auto& entry : world_thumbnails_)
+    if (entry.second.texture) gl_.delete_textures(1, &entry.second.texture);
+  world_thumbnails_.clear();
   if (textures_[0]) gl_.delete_textures(textures_.size(), textures_.data());
   textures_ = {};
   if (terrain_program_) gl_.delete_program(terrain_program_);

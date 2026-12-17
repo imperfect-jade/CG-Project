@@ -1,8 +1,10 @@
 #pragma once
 #include "game/session.hpp"
 #include "game/deck_snapshot.hpp"
+#include "io/creative_map.hpp"
 #include "scene/lighting.hpp"
 #include "scene/scene_object.hpp"
+#include <cstdint>
 #include <filesystem>
 #include <deque>
 #include <optional>
@@ -10,7 +12,7 @@
 
 enum class BuildPanel { Map, Library, Assign, Tools, Move, ReplaceLibrary, Replace, ReplaceChoice, ConfirmDelete, Leave };
 
-enum class BuildTool { Copy, Replace, Delete, Undo, Redo, Grid, RiverSnap, Fit, Photo };
+enum class BuildTool { Copy, Replace, Delete, Undo, Redo, Grid, RiverSnap, Fit, Photo, Save };
 
 struct Creative {
   static constexpr int columns = 4, page_size = 8;
@@ -33,8 +35,13 @@ struct Creative {
   int replace_choice = 0;
   unsigned revision = 0;
   bool save_error = false;
+  bool save_requested = false;
+  int leave_choice = 0;
 
   void start(const PlayerProfile& profile);
+  CreativeMapData snapshot(int number, const Camera& camera) const;
+  void restore(const CreativeMapData& data);
+  std::uint64_t edits() const { return edit_version; }
   void set_decoration_layout(const DecorationLayout* layout) { decorations = layout; }
   void open_library();
   void open_tools();
@@ -90,6 +97,7 @@ struct Creative {
   std::vector<SceneObject> defaults_for(const Tile& tile, HexCoord coord) const;
 
  private:
+  std::uint64_t edit_version = 0;
   struct TileChange {
     std::size_t index;
     std::optional<PlacedTile> before, after;

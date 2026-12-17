@@ -6,13 +6,19 @@
 #include "app/hold_motion.hpp"
 
 #include <cassert>
+#include <chrono>
 #include <cmath>
 
 static void test_creative() {
   AppState app;
-  app.apply(Action::Right);
-  app.apply(Action::Confirm);
-  app.apply(Action::Confirm);
+  const auto creative_saves=std::filesystem::temp_directory_path()/
+      ("hexhaven-core-creative-"+std::to_string(
+          std::chrono::steady_clock::now().time_since_epoch().count()));
+  app.open_creative_saves(creative_saves);
+  Camera camera;
+  app.apply(Action::Right,{},&camera);
+  app.apply(Action::Confirm,{},&camera);
+  app.apply(Action::Confirm,{},&camera);
   Creative& e=app.editor;
   assert(app.screen==Screen::Editor && e.board.empty());
   e.open_library();
@@ -23,7 +29,7 @@ static void test_creative() {
   assert(e.focus==0);
   e.rotate(1);
   assert(e.category==5 && e.choices.empty());
-  app.apply(Action::Confirm);
+  app.apply(Action::Confirm,{},&camera);
   assert(e.panel==BuildPanel::Library && e.board.empty());
   e.change_category(-2);
   for (int id:e.choices) {
@@ -34,15 +40,15 @@ static void test_creative() {
   e.open_library();
   e.navigate(1,0);
   assert(e.panel==BuildPanel::Assign);
-  app.apply(Action::Confirm);
+  app.apply(Action::Confirm,{},&camera);
   assert(e.slots[1]==20 && e.brush.template_index==20);
   e.rotate(-1);
   assert(e.brush.rotation==5);
-  app.apply(Action::Confirm);
+  app.apply(Action::Confirm,{},&camera);
   assert(e.board.size()==1 && e.board.front().tile.rotation==5 && !e.board.front().tile.quest);
-  app.apply(Action::Confirm);
+  app.apply(Action::Confirm,{},&camera);
   assert(e.board.size()==1 && e.panel==BuildPanel::Move);
-  app.apply(Action::Back);
+  app.apply(Action::Back,{},&camera);
   for (int i=0;i<6;++i) app.move_creative_cursor(5);
   assert(e.place() && e.board.back().coord.q==6 && e.board.back().tile.rotation==5);
   e.rotate(1);
@@ -54,16 +60,17 @@ static void test_creative() {
   e.back();
   e.back();
   assert(e.slot==1 && e.slots[1]==20);
-  app.apply(Action::Back);
+  app.apply(Action::Back,{},&camera);
   assert(e.panel==BuildPanel::Leave);
-  app.apply(Action::Back);
+  app.apply(Action::Back,{},&camera);
   assert(e.panel==BuildPanel::Map && e.board.size()==2);
-  app.apply(Action::Back);
-  app.apply(Action::Confirm);
+  app.apply(Action::Back,{},&camera);
+  app.apply(Action::Confirm,{},&camera);
   assert(app.screen==Screen::Creative && e.board.empty());
   PlayerProfile profile;
   profile.unlocked.set(static_cast<int>(Landmark::Watermill));
-  app.apply(Action::Confirm,profile);
+  app.apply(Action::Right,{},&camera);
+  app.apply(Action::Confirm,profile,&camera);
   e.open_library();
   assert(e.choices.size()==base_template_count+1);
   e.change_category(-1);
@@ -80,6 +87,7 @@ static void test_creative() {
   loaded.load_slots(path,profile);
   assert(loaded.slots==e.slots);
   std::filesystem::remove(path);
+  std::filesystem::remove_all(creative_saves);
 }
 
 static void test_edit_history() {
@@ -332,6 +340,11 @@ int main() {
   assert(green != forest);
 
   AppState state;
+  const auto creative_saves=std::filesystem::temp_directory_path()/
+      ("hexhaven-core-nav-"+std::to_string(
+          std::chrono::steady_clock::now().time_since_epoch().count()));
+  state.open_creative_saves(creative_saves);
+  Camera creative_camera;
   state.apply(Action::Confirm);
   assert(state.screen == Screen::Normal);
   state.apply(Action::Back);
@@ -342,7 +355,7 @@ int main() {
   state.apply(Action::Right);
   state.apply(Action::Confirm);
   assert(state.screen == Screen::Worlds);
-  state.apply(Action::Confirm);
+  state.apply(Action::Confirm,{},&creative_camera);
   assert(state.screen == Screen::Editor && state.editor.cursor == HexCoord{});
   for (int step=0; step<8; ++step) state.move_creative_cursor(5);
   assert(state.editor.cursor.q == 8);
@@ -351,7 +364,7 @@ int main() {
   assert(state.screen == Screen::Worlds);
   state.apply(Action::Back);
   state.apply(Action::Left);
-  state.apply(Action::Confirm);
+  state.apply(Action::Confirm,{},&creative_camera);
   assert(state.screen == Screen::Editor && state.editor.cursor == HexCoord{} && state.editor.show_grid);
   Camera empty_camera{};
   empty_camera.pan(1,0,1,{});
@@ -359,6 +372,7 @@ int main() {
   state.apply(Action::Back);
   assert(state.screen == Screen::Creative);
   state.apply(Action::Back);
+  assert(state.screen == Screen::Menu);
   state.apply(Action::Right);
   state.apply(Action::Confirm);
   assert(state.screen == Screen::Settings);
@@ -402,4 +416,5 @@ int main() {
   assert(wrap.selection == 4);
   wrap.apply(Action::Right);
   assert(wrap.selection == 0);
+  std::filesystem::remove_all(creative_saves);
 }

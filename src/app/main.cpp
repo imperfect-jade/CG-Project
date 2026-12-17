@@ -91,12 +91,19 @@ int main(int argc, char** argv) {
   } catch (const std::exception&) {}
   state.editor.set_decoration_layout(&decoration_layout);
   NormalFlow flow;
+  const auto root=std::filesystem::u8path(assets).parent_path();
+  std::filesystem::path smoke_creative;
   if (!smoke) {
-    const auto root=std::filesystem::u8path(assets).parent_path();
     flow.open_profile(root/"player.profile");
     flow.open_saves(root/"saves"/"normal");
+    state.open_creative_saves(root/"saves"/"creative");
+  } else {
+    smoke_creative=std::filesystem::temp_directory_path()/"hexhaven-smoke-creative";
+    std::error_code ec;
+    std::filesystem::remove_all(smoke_creative,ec);
+    state.open_creative_saves(smoke_creative);
   }
-  const auto slots_path=std::filesystem::u8path(assets).parent_path()/"creative.slots";
+  const auto slots_path=root/"creative.slots";
   if (!smoke) state.editor.load_slots(slots_path,flow.profile());
   Camera camera;
   BoardEntrance entrance;
@@ -114,11 +121,11 @@ int main(int argc, char** argv) {
   auto back = [&] {
     if (state.screen != Screen::Normal) {
       const auto previous=state.editor.cursor;
-      state.apply(Action::Back,flow.profile());
+      state.apply(Action::Back,flow.profile(),&camera);
       if (state.screen==Screen::Editor && !(previous==state.editor.cursor)) center_editor();
       return;
     }
-    if (flow.page() == NormalPage::Entry) state.apply(Action::Back);
+    if (flow.page() == NormalPage::Entry) state.apply(Action::Back,{},&camera);
     else flow.back(camera);
     camera_holds = {};
     cursor_held = false;
@@ -141,16 +148,13 @@ int main(int argc, char** argv) {
       const Screen before = state.screen;
       const auto previous=state.editor.cursor;
       const bool assigning=before==Screen::Editor && state.editor.panel==BuildPanel::Assign;
-      state.apply(Action::Confirm,flow.profile());
+      state.apply(Action::Confirm,flow.profile(),&camera);
       if (before==Screen::Editor && state.screen==Screen::Editor && !(previous==state.editor.cursor))
         center_editor();
       if (assigning && !smoke) state.editor.save_slots(slots_path);
       if (before!=Screen::Editor && state.screen==Screen::Editor) {
-        camera = {};
-        camera.distance = 10.f;
         camera_holds = {};
         cursor_held = false;
-        center_editor();
       }
       if (state.screen == Screen::Materials) renderer.enter_materials();
       if (before != Screen::Normal && state.screen == Screen::Normal) enter_normal();
@@ -172,7 +176,7 @@ int main(int argc, char** argv) {
       place();
     }
     else if (flow.page() == NormalPage::Paused) {
-      if (flow.pause_confirm()) state.apply(Action::Back);
+      if (flow.pause_confirm()) state.apply(Action::Back,{},&camera);
     } else if (flow.page()==NormalPage::Finished) flow.back();
     if (choosing && flow.viewing()) {
       camera=flow.camera();
@@ -186,6 +190,7 @@ int main(int argc, char** argv) {
   };
   auto library = [&] {
     if (state.screen==Screen::Editor) state.editor.open_library();
+    else if (state.screen==Screen::Worlds) state.request_world_manage();
     else if (state.screen==Screen::Normal) flow.request_delete();
   };
   auto toggle_overlay = [&] {
@@ -215,14 +220,27 @@ int main(int argc, char** argv) {
       state.music_row = (state.music_row + (horizontal ? horizontal : -vertical) + rows) % rows;
       return;
     }
-    if (state.screen == Screen::Settings || state.screen == Screen::Creative) {
+    if (state.screen == Screen::Worlds) {
+      if (!horizontal && !vertical) return;
+      const int step = horizontal ? horizontal : -vertical;
+      const int direction = step < 0 ? -1 : 1;
+      if (state.world_prompt != WorldPrompt::None) state.move_world_prompt(direction);
+      else state.move_world_selection(direction);
+      return;
+    }
+    if (state.screen == Screen::Creative) {
+      const int step = horizontal ? horizontal : -vertical;
+      if (step) state.apply(step < 0 ? Action::Left : Action::Right, flow.profile(), &camera);
+      return;
+    }
+    if (state.screen == Screen::Settings) {
       const int step = horizontal ? horizontal : -vertical;
       state.apply(step < 0 ? Action::Left : Action::Right);
       return;
     }
     if (state.screen == Screen::Materials) { renderer.move_material(horizontal ? horizontal : -vertical); return; }
     if (state.screen != Screen::Normal) {
-      if (horizontal) state.apply(horizontal < 0 ? Action::Left : Action::Right);
+      if (horizontal) state.apply(horizontal < 0 ? Action::Left : Action::Right,{},&camera);
       return;
     }
     switch (flow.page()) {
@@ -390,11 +408,12 @@ int main(int argc, char** argv) {
     const Uint32 tick = SDL_GetTicks();
     const float seconds = std::fmin((tick - last_tick) * 0.001f, 0.05f);
     last_tick = tick;
+    state.tick_creative(seconds,camera);
     if (tour) {
       tour_time += seconds;
       if (tour_time >= 3.f) {
         tour_time = 0;
-        state.apply(Action::Right);
+        state.apply(Action::Right,{},&camera);
       }
     }
     if (previous_creative!=state.creative_selection ||
@@ -459,6 +478,15 @@ int main(int argc, char** argv) {
     SDL_GL_GetDrawableSize(window, &width, &height);
     renderer.draw(state, flow, camera, width, height, award_time, music, seconds, entrance);
     if (flow.asking()) renderer.draw_save_prompt(flow,width,height);
+    if (state.world_prompt != WorldPrompt::None)
+      renderer.draw_world_prompt(state,width,height);
+    if (!state.pending_thumbnail.empty()) {
+      CreativeThumbnail thumbnail;
+      if (renderer.capture_thumbnail(state.thumbnail_data,thumbnail))
+        CreativeMapStore::write_thumbnail(state.pending_thumbnail,thumbnail.width,thumbnail.height,
+                                          thumbnail.rgba.data());
+      state.pending_thumbnail.clear();
+    }
     if (smoke && get_error && get_error() != GL_NO_ERROR) {
       std::cerr << "GLES draw error\n"; result = 1; state.screen = Screen::Quit;
     }
@@ -497,6 +525,10 @@ int main(int argc, char** argv) {
       if (frames == 33) confirm();
       if (frames >= 34) state.screen = Screen::Quit;
     }
+  }
+  if (smoke && !smoke_creative.empty()) {
+    std::error_code ec;
+    std::filesystem::remove_all(smoke_creative,ec);
   }
   music.close();
   rumble.stop();

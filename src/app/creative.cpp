@@ -29,6 +29,40 @@ void Creative::start(const PlayerProfile& profile) {
   select_slot(0);
 }
 
+CreativeMapData Creative::snapshot(int number, const Camera& camera) const {
+  CreativeMapData data;
+  data.number = number;
+  data.board = board;
+  data.objects = objects;
+  data.lighting = lighting;
+  data.camera = camera;
+  return data;
+}
+
+void Creative::restore(const CreativeMapData& data) {
+  board = data.board;
+  objects = data.objects;
+  lighting = data.lighting;
+  history.clear();
+  applied = 0;
+  panel = BuildPanel::Map;
+  cursor = {};
+  selected_object = 0;
+  photo_mode = false;
+  fit_requested = false;
+  save_requested = false;
+  leave_choice = 0;
+  source_index = 0;
+  replace_choice = 0;
+  snap_valid = false;
+  next_object_id = 1;
+  for (const auto& object : objects)
+    if (object.id >= next_object_id) next_object_id = object.id + 1;
+  edit_version = 0;
+  ++revision;
+  sanitize_selection();
+}
+
 void Creative::filter() {
   choices.clear();
   for (int id=0; id<type_count; ++id) {
@@ -63,13 +97,16 @@ void Creative::change_category(int step) {
 void Creative::navigate(int dx,int dy) {
   if (panel==BuildPanel::Tools) {
     const int first=static_cast<int>(first_tool());
-    const int count=static_cast<int>(BuildTool::Photo)+1-first;
+    const int count=static_cast<int>(BuildTool::Save)+1-first;
     tool=static_cast<BuildTool>(first+(static_cast<int>(tool)-first+dx-dy+count)%count);
   } else if (panel==BuildPanel::ReplaceChoice) {
     replace_choice=(replace_choice+dx-dy+3)%3;
     ++revision;
   } else if (panel==BuildPanel::Assign) {
     assign_slot=(assign_slot+dx-dy+7)%7;
+  } else if (panel==BuildPanel::Leave) {
+    leave_choice=(leave_choice+dx-dy+3)%3;
+    ++revision;
   } else if (browsing() && !choices.empty()) {
     const int n=int(choices.size());
     if (dx) focus=(focus+dx+n)%n;
@@ -233,6 +270,7 @@ void Creative::apply_edit(const Edit& edit, bool forward) {
     else if (fallback) cursor=fallback->coord;
   }
   ++revision;
+  ++edit_version;
 }
 
 void Creative::commit(Edit edit) {
@@ -411,7 +449,7 @@ bool Creative::enabled(BuildTool action) const {
   if (action==BuildTool::Redo) return applied<history.size();
   if (action==BuildTool::Grid) return true;
   if (action==BuildTool::RiverSnap) return true;
-  if (action==BuildTool::Fit || action==BuildTool::Photo) return true;
+  if (action==BuildTool::Fit || action==BuildTool::Photo || action==BuildTool::Save) return true;
   return placed_at_cursor()!=nullptr;
 }
 
@@ -452,6 +490,7 @@ void Creative::use_tool() {
     case BuildTool::RiverSnap: river_snap=!river_snap; snap_valid=false; ++revision; break;
     case BuildTool::Fit: fit_requested=true; break;
     case BuildTool::Photo: toggle_photo(); break;
+    case BuildTool::Save: save_requested=true; break;
   }
 }
 
@@ -516,7 +555,7 @@ bool Creative::back() {
     ++revision;
     panel=BuildPanel::Map;
   } else if (panel==BuildPanel::Assign) panel=BuildPanel::Library;
-  else if (panel==BuildPanel::Map) panel=BuildPanel::Leave;
+  else if (panel==BuildPanel::Map) { panel=BuildPanel::Leave; leave_choice=0; ++revision; }
   else panel=BuildPanel::Map;
   return false;
 }
@@ -666,14 +705,19 @@ bool Creative::adjust_selected_specular(float delta) {
 
 void Creative::set_light_direction(float x, float y, float z) {
   lighting.direction={x,y,z};
+  ++edit_version;
 }
 
 void Creative::set_light_color(std::array<float, 3> color) {
   lighting.color=color;
+  ++edit_version;
 }
 
 void Creative::adjust_light_intensity(float delta) {
-  lighting.intensity=std::clamp(lighting.intensity+delta,0.f,2.f);
+  const float next=std::clamp(lighting.intensity+delta,0.f,2.f);
+  if (close(next,lighting.intensity)) return;
+  lighting.intensity=next;
+  ++edit_version;
 }
 
 void Creative::cycle_light_color(int step) {
@@ -688,6 +732,7 @@ void Creative::cycle_light_color(int step) {
     }
   }
   lighting.color=light_color_presets[(index+step+count*2)%count];
+  ++edit_version;
 }
 
 bool Creative::move_selected_object(float dx, float dz) {

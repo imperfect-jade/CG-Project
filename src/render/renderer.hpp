@@ -5,6 +5,8 @@
 #include "app/normal_flow.hpp"
 #include "scene/terrain_mesh.hpp"
 #include "scene/primitive.hpp"
+#include "scene/decoration.hpp"
+#include <map>
 
 #include <SDL.h>
 #include "gles.hpp"
@@ -22,6 +24,8 @@ class Renderer {
             int width, int height, float award_time, const Music& music, float seconds,
             const BoardEntrance& entrance);
   void draw_save_prompt(const NormalFlow&,int width,int height);
+  void draw_world_prompt(const AppState&,int width,int height);
+  bool capture_thumbnail(const CreativeMapData&,CreativeThumbnail&);
   void shutdown();
   void enter_materials() { selected_pack_ = active_pack_; }
   void move_material(int step);
@@ -77,6 +81,17 @@ class Renderer {
     decltype(&glDisable) disable{};
     decltype(&glBlendFunc) blend_func{};
     decltype(&glScissor) scissor{};
+    decltype(&glGenFramebuffers) gen_framebuffers{};
+    decltype(&glBindFramebuffer) bind_framebuffer{};
+    decltype(&glFramebufferTexture2D) framebuffer_texture{};
+    decltype(&glFramebufferRenderbuffer) framebuffer_renderbuffer{};
+    decltype(&glCheckFramebufferStatus) check_framebuffer{};
+    decltype(&glDeleteFramebuffers) delete_framebuffers{};
+    decltype(&glGenRenderbuffers) gen_renderbuffers{};
+    decltype(&glBindRenderbuffer) bind_renderbuffer{};
+    decltype(&glRenderbufferStorage) renderbuffer_storage{};
+    decltype(&glDeleteRenderbuffers) delete_renderbuffers{};
+    decltype(&glReadPixels) read_pixels{};
   } gl_;
   struct GpuMesh {
     GLuint vertex = 0;
@@ -108,7 +123,13 @@ class Renderer {
   void draw_board(const std::vector<PlacedTile>& placed, bool with_decorations = true);
   std::vector<PlacedTile> editor_preview_;
   std::vector<SceneObject> editor_extras_;
+  DecorationLayout layout_data_;
   void draw_library(const Creative& editor,int width,int height);
+  struct CachedThumbnail { GLuint texture=0; std::filesystem::file_time_type time{}; };
+  std::map<std::string,CachedThumbnail> world_thumbnails_;
+  GLuint world_thumbnail_texture(const CreativeMapEntry&);
+  void draw_texture_quad(GLuint texture,float x,float y,float width,float height);
+  GpuMesh thumb_gpu_;
   void thumbnail(int id,float x,float y,float size,int width,int height);
   unsigned cached_revision_ = 0;
   int cached_brush_ = -1;
