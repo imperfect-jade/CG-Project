@@ -147,6 +147,19 @@ std::filesystem::path creative_thumbnail_path(const std::filesystem::path& map) 
   return path;
 }
 
+std::u32string_view load_deck_snapshot(const fs::path& path, DeckSnapshot& snapshot) {
+  CreativeMapData data;
+  const auto error = CreativeMapStore::read(path, data);
+  if (!error.empty()) return error;
+  const auto parsed = build_deck_snapshot(data.board);
+  if (!parsed.playable() || parsed.total() != static_cast<int>(data.board.size()))
+    return U"地图为空";
+  for (int i = 0; i < deck_template_count; ++i)
+    if (parsed.counts[i] < 0) return U"地图损坏";
+  snapshot = parsed;
+  return {};
+}
+
 std::vector<CreativeMapEntry> CreativeMapStore::list(const fs::path& folder, std::error_code& ec) {
   std::vector<CreativeMapEntry> entries;
   ec.clear();

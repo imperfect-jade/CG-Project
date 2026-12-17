@@ -4,6 +4,8 @@
 #include <algorithm>
 #include <cmath>
 #include <fstream>
+#include <set>
+#include <sstream>
 
 namespace {
 constexpr float kPi = 3.14159265358979323846f;
@@ -16,17 +18,47 @@ bool same_tile(const PlacedTile& a, const PlacedTile& b) {
          a.tile.rotation==b.tile.rotation && a.tile.edges==b.tile.edges;
 }
 bool close(float a, float b) { return std::fabs(a-b) < .0001f; }
+const char* primitive_slot_default(int index) {
+  return primitive_resource(static_cast<PrimitiveKind>(std::clamp(index, 0, primitive_count - 1)));
+}
+}
+
+std::u32string object_display_name(std::string_view resource) {
+  struct Name { std::string_view id; std::u32string_view label; };
+  static constexpr Name names[] = {
+      {"primitive.cube", U"立方体"}, {"primitive.sphere", U"球体"},
+      {"primitive.cylinder", U"圆柱"}, {"primitive.cone", U"圆锥"},
+      {"primitive.hex_prism", U"六棱柱"}, {"primitive.frustum", U"棱台"},
+      {"tree.broadleaf", U"阔叶树"}, {"tree.broadleaf_alt", U"金叶树"},
+      {"tree.conifer", U"针叶树"}, {"building.cottage", U"小屋"},
+      {"building.farmhouse", U"农舍"}, {"shore.stones", U"岸石"},
+      {"shore.reeds", U"芦苇"}, {"shore.lilies", U"睡莲"},
+      {"shore.sedge", U"莎草"}, {"shore.pebbles", U"卵石"},
+      {"ground.flowers", U"花丛"}, {"ground.wildflowers", U"野花"},
+      {"animal.duckling", U"小鸭"}, {"animal.fawn", U"小鹿"},
+  };
+  for (const auto& name : names)
+    if (name.id == resource) return std::u32string(name.label);
+  std::u32string fallback;
+  for (char c : resource) fallback.push_back(static_cast<unsigned char>(c));
+  return fallback;
 }
 
 void Creative::start(const PlayerProfile& profile) {
   const auto saved=slots;
+  const auto saved_objects=object_slots;
   const auto* layout=decorations;
   *this=Creative{};
   decorations=layout;
   unlocked=profile.unlocked;
+  rebuild_object_catalog();
   for (int i=0;i<int(slots.size());++i)
     if (available(saved[i],unlocked)) slots[i]=saved[i];
+  for (int i=0;i<int(object_slots.size());++i)
+    if (object_resource_valid(saved_objects[i])) object_slots[i]=saved_objects[i];
+    else object_slots[i]=default_object_slot(i);
   select_slot(0);
+  select_object_slot(0);
 }
 
 CreativeMapData Creative::snapshot(int number, const Camera& camera) const {
@@ -46,11 +78,16 @@ void Creative::restore(const CreativeMapData& data) {
   history.clear();
   applied = 0;
   panel = BuildPanel::Map;
+  edit_mode = EditMode::Tile;
   cursor = {};
   selected_object = 0;
+  object_tool_focus = 0;
+  light_focus = 0;
   photo_mode = false;
   fit_requested = false;
   save_requested = false;
+  export_requested = false;
+  screenshot_requested = false;
   leave_choice = 0;
   source_index = 0;
   replace_choice = 0;
@@ -59,8 +96,128 @@ void Creative::restore(const CreativeMapData& data) {
   for (const auto& object : objects)
     if (object.id >= next_object_id) next_object_id = object.id + 1;
   edit_version = 0;
+  for (int i=0;i<int(object_slots.size());++i)
+    if (!object_resource_valid(object_slots[i])) object_slots[i]=default_object_slot(i);
+  select_object_slot(std::clamp(object_slot, 0, 6));
   ++revision;
   sanitize_selection();
+}
+
+void Creative::set_decoration_layout(const DecorationLayout* layout) {
+  decorations = layout;
+  rebuild_object_catalog();
+  for (int i=0;i<int(object_slots.size());++i)
+    if (!object_resource_valid(object_slots[i])) object_slots[i]=default_object_slot(i);
+  select_object_slot(std::clamp(object_slot, 0, 6));
+  if (panel==BuildPanel::ObjectLibrary || panel==BuildPanel::ObjectAssign) filter_objects();
+}
+
+void Creative::rebuild_object_catalog() {
+  object_catalog.clear();
+  for (int i=0;i<primitive_count;++i) {
+    const auto kind=static_cast<PrimitiveKind>(i);
+    object_catalog.push_back({primitive_resource(kind),ObjectKind::Primitive,kind});
+  }
+  if (!decorations) return;
+  std::set<std::string> models;
+  for (const auto& entry : *decorations)
+    for (const auto& instance : entry.second) {
+      if (instance.model.empty() || instance.model.rfind("landmark.",0)==0) continue;
+      models.insert(instance.model);
+    }
+  for (const auto& model : models)
+    object_catalog.push_back({model,ObjectKind::Model,PrimitiveKind::Cube});
+}
+
+std::string Creative::default_object_slot(int index) const {
+  if (index>=0 && index<primitive_count) return primitive_slot_default(index);
+  for (const auto& entry : object_catalog)
+    if (entry.resource=="tree.broadleaf") return entry.resource;
+  for (const auto& entry : object_catalog)
+    if (entry.kind!=ObjectKind::Primitive) return entry.resource;
+  return primitive_slot_default(index % primitive_count);
+}
+
+bool Creative::object_resource_valid(std::string_view resource) const {
+  if (resource.empty() || resource.size()>128 || resource.rfind("landmark.",0)==0) return false;
+  for (unsigned char c : resource)
+    if (c<=32 || c>=127) return false;
+  PrimitiveKind kind=PrimitiveKind::Cube;
+  if (primitive_from_resource(resource,kind)) return true;
+  if (!decorations) return true;
+  for (const auto& entry : object_catalog)
+    if (entry.resource==resource && entry.kind!=ObjectKind::Primitive) return true;
+  return false;
+}
+
+void Creative::toggle_mode() {
+  if (panel!=BuildPanel::Map) return;
+  edit_mode = edit_mode==EditMode::Tile ? EditMode::Object : EditMode::Tile;
+  ++revision;
+}
+
+void Creative::filter_objects() {
+  object_choices.clear();
+  for (int i=0;i<int(object_catalog.size());++i) {
+    const bool primitive = object_catalog[i].kind==ObjectKind::Primitive;
+    if ((object_category==0 && primitive) || (object_category==1 && !primitive))
+      object_choices.push_back(i);
+  }
+  object_focus=0;
+}
+
+void Creative::change_object_category(int step) {
+  object_category=(object_category+step+2)%2;
+  filter_objects();
+}
+
+void Creative::select_object_resource(const std::string& resource) {
+  if (object_slots[object_slot]!=resource) {
+    const auto found=std::find(object_slots.begin(),object_slots.end(),resource);
+    if (found!=object_slots.end()) object_slot=int(found-object_slots.begin());
+  }
+  if (resource!=object_brush) {
+    object_brush=resource;
+    ++revision;
+  }
+}
+
+void Creative::select_object_slot(int index) {
+  object_slot=(index%7+7)%7;
+  select_object_resource(object_slots[object_slot]);
+}
+
+void Creative::open_object_library() {
+  if (panel==BuildPanel::ObjectLibrary && !object_choices.empty()) {
+    object_assign_slot=object_slot;
+    panel=BuildPanel::ObjectAssign;
+    return;
+  }
+  if (panel!=BuildPanel::Map) return;
+  PrimitiveKind kind=PrimitiveKind::Cube;
+  object_category=primitive_from_resource(object_brush,kind) ? 0 : 1;
+  filter_objects();
+  object_focus=0;
+  for (int i=0;i<int(object_choices.size());++i)
+    if (object_catalog[object_choices[i]].resource==object_brush) object_focus=i;
+  panel=BuildPanel::ObjectLibrary;
+  ++revision;
+}
+
+void Creative::open_object_tools() {
+  if (panel!=BuildPanel::Map) return;
+  edit_mode=EditMode::Object;
+  panel=BuildPanel::ObjectTools;
+  object_tool_focus=0;
+  if (!selected()) cycle_object(1);
+  ++revision;
+}
+
+void Creative::open_lighting() {
+  if (panel!=BuildPanel::Map) return;
+  panel=BuildPanel::Lighting;
+  light_focus=0;
+  ++revision;
 }
 
 void Creative::filter() {
@@ -95,15 +252,38 @@ void Creative::change_category(int step) {
 }
 
 void Creative::navigate(int dx,int dy) {
+  auto navigate_columns=[&](int index,int count) {
+    const int rows=(count+1)/2;
+    const int start=index<rows ? 0 : rows;
+    const int length=start ? count-rows : rows;
+    if (dx) return start ? index-rows : std::min(index+rows,count-1);
+    return start+(index-start-dy%length+length)%length;
+  };
   if (panel==BuildPanel::Tools) {
     const int first=static_cast<int>(first_tool());
-    const int count=static_cast<int>(BuildTool::Save)+1-first;
-    tool=static_cast<BuildTool>(first+(static_cast<int>(tool)-first+dx-dy+count)%count);
+    const int count=static_cast<int>(BuildTool::Screenshot)+1-first;
+    tool=static_cast<BuildTool>(first+navigate_columns(static_cast<int>(tool)-first,count));
   } else if (panel==BuildPanel::ReplaceChoice) {
     replace_choice=(replace_choice+dx-dy+3)%3;
     ++revision;
   } else if (panel==BuildPanel::Assign) {
     assign_slot=(assign_slot+dx-dy+7)%7;
+  } else if (panel==BuildPanel::ObjectAssign) {
+    object_assign_slot=(object_assign_slot+dx-dy+7)%7;
+  } else if (panel==BuildPanel::ObjectTools || panel==BuildPanel::Lighting) {
+    const int count=panel==BuildPanel::ObjectTools
+        ? static_cast<int>(ObjectAction::Back)+1
+        : static_cast<int>(LightAction::Back)+1;
+    int& focus=panel==BuildPanel::ObjectTools ? object_tool_focus : light_focus;
+    focus=navigate_columns(focus,count);
+  } else if (panel==BuildPanel::ObjectLibrary && !object_choices.empty()) {
+    const int n=int(object_choices.size());
+    if (dx) object_focus=(object_focus+dx+n)%n;
+    else {
+      const int rows=(n+columns-1)/columns;
+      const int row=(object_focus/columns-dy+rows*2)%rows;
+      object_focus=std::min(row*columns+object_focus%columns,n-1);
+    }
   } else if (panel==BuildPanel::Leave) {
     leave_choice=(leave_choice+dx-dy+3)%3;
     ++revision;
@@ -189,7 +369,7 @@ const Tile* Creative::placed_at_cursor() const {
 }
 
 std::vector<PlacedTile> Creative::preview_board() const {
-  if (photo_mode) return board;
+  if (photo_mode || (edit_mode==EditMode::Object && !staging())) return board;
   auto pieces=board;
   if (staging()) pieces.erase(pieces.begin()+source_index);
   if (!placed_at_cursor()) pieces.push_back({cursor,preview()});
@@ -203,7 +383,7 @@ bool Creative::hidden_by_preview(const SceneObject& object) const {
 // Only temporary and inseparable parts go here. Keep the editable list and undo history intact.
 std::vector<SceneObject> Creative::preview_extras(const std::vector<PlacedTile>& pieces) const {
   std::vector<SceneObject> result;
-  if (!photo_mode && !placed_at_cursor()) {
+  if (!photo_mode && (edit_mode==EditMode::Tile || staging()) && !placed_at_cursor()) {
     if ((panel==BuildPanel::Move && keep_scenery(board[source_index],preview())) ||
         (panel==BuildPanel::ReplaceChoice && replace_choice==0)) {
       for (const auto& object : objects) if (hidden_by_preview(object)) {
@@ -284,14 +464,14 @@ void Creative::commit(Edit edit) {
 }
 
 void Creative::undo() {
-  if (panel==BuildPanel::Map && applied) {
+  if ((panel==BuildPanel::Map || panel==BuildPanel::ObjectTools) && applied) {
     apply_edit(history[--applied],false);
     sanitize_selection();
   }
 }
 
 void Creative::redo() {
-  if (panel==BuildPanel::Map && applied<history.size()) {
+  if ((panel==BuildPanel::Map || panel==BuildPanel::ObjectTools) && applied<history.size()) {
     apply_edit(history[applied++],true);
     sanitize_selection();
   }
@@ -396,7 +576,11 @@ void Creative::replace_tile(std::size_t index, const PlacedTile& after, bool pre
 
 void Creative::rotate(int step) {
   if (browsing()) change_category(-step);
-  else if (staging()) {
+  else if (panel==BuildPanel::ObjectLibrary || panel==BuildPanel::ObjectAssign)
+    change_object_category(-step);
+  else if (panel==BuildPanel::Map && edit_mode==EditMode::Object) {
+    if (selected()) rotate_selected_object(step);
+  } else if (staging()) {
     if (river_snap && pending.is_river()) {
       sync_candidate();
       orient_river(snapped_preview,adjacency_board(),cursor,step);
@@ -435,7 +619,9 @@ void Creative::rotate(int step) {
 }
 
 bool Creative::place() {
-  if (panel!=BuildPanel::Map || placed_at_cursor() || !available(brush.template_index,unlocked)) return false;
+  if (panel!=BuildPanel::Map) return false;
+  if (edit_mode==EditMode::Object) return place_object_brush();
+  if (placed_at_cursor() || !available(brush.template_index,unlocked)) return false;
   Edit edit;
   const PlacedTile placed{cursor,preview()};
   edit.tiles.push_back({board.size(),std::nullopt,placed});
@@ -444,12 +630,28 @@ bool Creative::place() {
   return true;
 }
 
+bool Creative::place_object_brush() {
+  if (panel!=BuildPanel::Map || edit_mode!=EditMode::Object) return false;
+  if (!object_resource_valid(object_brush)) return false;
+  PrimitiveKind kind=PrimitiveKind::Cube;
+  if (primitive_from_resource(object_brush,kind)) return add_primitive(kind)>0;
+  SceneObject object;
+  object.kind=ObjectKind::Model;
+  object.resource=object_brush;
+  object.color=object_color_presets[0];
+  return add_scene_object(object)>0;
+}
+
 bool Creative::enabled(BuildTool action) const {
   if (action==BuildTool::Undo) return applied>0;
   if (action==BuildTool::Redo) return applied<history.size();
   if (action==BuildTool::Grid) return true;
   if (action==BuildTool::RiverSnap) return true;
-  if (action==BuildTool::Fit || action==BuildTool::Photo || action==BuildTool::Save) return true;
+  if (action==BuildTool::Fit || action==BuildTool::Photo || action==BuildTool::Save ||
+      action==BuildTool::ObjectLibrary || action==BuildTool::ObjectTools ||
+      action==BuildTool::Lighting || action==BuildTool::ObjectMode ||
+      action==BuildTool::ExportObj || action==BuildTool::Screenshot) return true;
+  if (action==BuildTool::ClearScenery) return tile_at(cursor)!=nullptr;
   return placed_at_cursor()!=nullptr;
 }
 
@@ -464,6 +666,13 @@ void Creative::use_tool() {
   if (!enabled(tool)) return;
   panel=BuildPanel::Map;
   switch (tool) {
+    case BuildTool::ObjectLibrary: open_object_library(); break;
+    case BuildTool::ObjectTools: open_object_tools(); break;
+    case BuildTool::Lighting: open_lighting(); break;
+    case BuildTool::ClearScenery: clear_scenery(cursor); break;
+    case BuildTool::ObjectMode: toggle_mode(); break;
+    case BuildTool::ExportObj: export_requested=true; break;
+    case BuildTool::Screenshot: screenshot_requested=true; break;
     case BuildTool::Copy:
       select(placed_at_cursor()->template_index);
       brush=*placed_at_cursor();
@@ -496,7 +705,27 @@ void Creative::use_tool() {
 
 void Creative::confirm() {
   if (panel==BuildPanel::Tools) use_tool();
-  else if (panel==BuildPanel::ConfirmDelete) {
+  else if (panel==BuildPanel::ObjectTools) {
+    const int count=static_cast<int>(ObjectAction::Back)+1;
+    object_tool_focus=std::clamp(object_tool_focus,0,count-1);
+    run_object_action(static_cast<ObjectAction>(object_tool_focus));
+  } else if (panel==BuildPanel::Lighting) {
+    const int count=static_cast<int>(LightAction::Back)+1;
+    light_focus=std::clamp(light_focus,0,count-1);
+    run_light_action(static_cast<LightAction>(light_focus));
+  } else if ((panel==BuildPanel::ObjectLibrary || panel==BuildPanel::ObjectAssign) &&
+             !object_choices.empty()) {
+    const int choice=std::clamp(object_focus,0,int(object_choices.size())-1);
+    const auto resource=object_catalog[object_choices[choice]].resource;
+    if (panel==BuildPanel::ObjectAssign) {
+      object_slots[object_assign_slot]=resource;
+      object_slot=object_assign_slot;
+      select_object_resource(resource);
+    } else select_object_resource(resource);
+    edit_mode=EditMode::Object;
+    panel=BuildPanel::Map;
+    ++revision;
+  } else if (panel==BuildPanel::ConfirmDelete) {
     const auto index=source_index;
     panel=BuildPanel::Map;
     delete_tile(index);
@@ -519,6 +748,10 @@ void Creative::confirm() {
     panel=BuildPanel::Map;
     ++revision;
   } else if (panel==BuildPanel::Map) {
+    if (edit_mode==EditMode::Object) {
+      place_object_brush();
+      return;
+    }
     source_index=cursor_index();
     if (source_index==board.size()) place();
     else {
@@ -555,24 +788,61 @@ bool Creative::back() {
     ++revision;
     panel=BuildPanel::Map;
   } else if (panel==BuildPanel::Assign) panel=BuildPanel::Library;
-  else if (panel==BuildPanel::Map) { panel=BuildPanel::Leave; leave_choice=0; ++revision; }
+  else if (panel==BuildPanel::ObjectAssign) panel=BuildPanel::ObjectLibrary;
+  else if (panel==BuildPanel::ObjectLibrary || panel==BuildPanel::ObjectTools ||
+           panel==BuildPanel::Lighting) {
+    panel=BuildPanel::Map;
+    ++revision;
+  } else if (panel==BuildPanel::Map) { panel=BuildPanel::Leave; leave_choice=0; ++revision; }
   else panel=BuildPanel::Map;
   return false;
 }
 
 void Creative::load_slots(const std::filesystem::path& path,const PlayerProfile& profile) {
   std::ifstream in(path);
-  auto data=defaults;
-  for (int& id:data)
-    if (!(in>>id) || !available(id,profile.unlocked)) return;
+  if (!in) return;
+  std::string token;
+  if (!(in>>token)) return;
+  if (token=="HEXSLOTS") {
+    int version=0;
+    std::string label;
+    std::array<int,7> tile_data{};
+    std::array<std::string,7> object_data{};
+    if (!(in>>version) || version!=2) return;
+    if (!(in>>label) || label!="tiles") return;
+    for (int& id : tile_data) if (!(in>>id)) return;
+    if (!(in>>label) || label!="objects") return;
+    for (auto& resource : object_data) if (!(in>>resource)) return;
+    for (int id : tile_data)
+      if (!available(id,profile.unlocked)) return;
+    slots=tile_data;
+    for (int i=0;i<int(object_data.size());++i)
+      object_slots[i]=object_resource_valid(object_data[i]) ? object_data[i] : default_object_slot(i);
+    select_slot(std::clamp(slot,0,6));
+    select_object_slot(std::clamp(object_slot,0,6));
+    return;
+  }
+  std::istringstream first_stream(token);
+  int first=0;
+  if (!(first_stream>>first)) return;
+  std::array<int,7> data{};
+  data[0]=first;
+  for (int i=1;i<int(data.size());++i) if (!(in>>data[i])) return;
+  for (int id : data)
+    if (!available(id,profile.unlocked)) return;
   slots=data;
+  select_slot(std::clamp(slot,0,6));
 }
 
 void Creative::save_slots(const std::filesystem::path& path) {
   auto temp=path;
   temp+=".tmp";
   std::ofstream out(temp);
+  out<<"HEXSLOTS 2\n"<< "tiles ";
   for (int id:slots) out<<id<<' ';
+  out<<"\nobjects ";
+  for (const auto& resource:object_slots) out<<resource<<' ';
+  out<<'\n';
   out.close();
   std::error_code error;
   if (out) std::filesystem::rename(temp,path,error);
@@ -720,6 +990,23 @@ void Creative::adjust_light_intensity(float delta) {
   ++edit_version;
 }
 
+void Creative::adjust_light_direction(float azimuth_delta, float elevation_delta) {
+  const auto unit=lighting.normalized_direction();
+  float azimuth=std::atan2(unit[2],unit[0]);
+  float elevation=std::asin(std::clamp(unit[1],-1.f,1.f));
+  azimuth+=azimuth_delta;
+  elevation=std::clamp(elevation+elevation_delta,-1.25f,1.45f);
+  const float horizontal=std::cos(elevation);
+  lighting.direction={horizontal*std::cos(azimuth),std::sin(elevation),
+                      horizontal*std::sin(azimuth)};
+  ++edit_version;
+}
+
+void Creative::reset_lighting() {
+  lighting=Lighting{};
+  ++edit_version;
+}
+
 void Creative::cycle_light_color(int step) {
   const auto& current=lighting.color;
   const int count=static_cast<int>(light_color_presets.size());
@@ -816,4 +1103,54 @@ bool Creative::clear_scenery(HexCoord coord) {
   commit(std::move(edit));
   sanitize_selection();
   return true;
+}
+
+
+bool Creative::run_object_action(ObjectAction action) {
+  switch (action) {
+    case ObjectAction::Select: return cycle_object(1);
+    case ObjectAction::MoveXMinus: return move_selected_object(-.25f,0.f);
+    case ObjectAction::MoveXPlus: return move_selected_object(.25f,0.f);
+    case ObjectAction::MoveZMinus: return move_selected_object(0.f,-.25f);
+    case ObjectAction::MoveZPlus: return move_selected_object(0.f,.25f);
+    case ObjectAction::RotateLeft: return rotate_selected_object(-1);
+    case ObjectAction::RotateRight: return rotate_selected_object(1);
+    case ObjectAction::ScaleDown: return scale_selected_object(.9f);
+    case ObjectAction::ScaleUp: return scale_selected_object(1.1f);
+    case ObjectAction::Color: return cycle_selected_color(1);
+    case ObjectAction::Texture: return cycle_selected_texture(1);
+    case ObjectAction::SpecularDown: return adjust_selected_specular(-.1f);
+    case ObjectAction::SpecularUp: return adjust_selected_specular(.1f);
+    case ObjectAction::Bind: return toggle_selected_binding();
+    case ObjectAction::Delete: return delete_selected_object();
+    case ObjectAction::Back:
+      if (panel==BuildPanel::ObjectTools) {
+        panel=BuildPanel::Map;
+        ++revision;
+      }
+      return true;
+  }
+  return false;
+}
+
+bool Creative::run_light_action(LightAction action) {
+  constexpr float step=.2617994f;
+  switch (action) {
+    case LightAction::AzimuthMinus: adjust_light_direction(-step,0.f); return true;
+    case LightAction::AzimuthPlus: adjust_light_direction(step,0.f); return true;
+    case LightAction::ElevationUp: adjust_light_direction(0.f,step); return true;
+    case LightAction::ElevationDown: adjust_light_direction(0.f,-step); return true;
+    case LightAction::ColorPrev: cycle_light_color(-1); return true;
+    case LightAction::ColorNext: cycle_light_color(1); return true;
+    case LightAction::IntensityDown: adjust_light_intensity(-.1f); return true;
+    case LightAction::IntensityUp: adjust_light_intensity(.1f); return true;
+    case LightAction::Reset: reset_lighting(); return true;
+    case LightAction::Back:
+      if (panel==BuildPanel::Lighting) {
+        panel=BuildPanel::Map;
+        ++revision;
+      }
+      return true;
+  }
+  return false;
 }

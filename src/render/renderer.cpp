@@ -407,6 +407,7 @@ bool Renderer::activate_pack(int index, std::string& error) {
     }
   }
   PropBuffers props;
+  std::map<std::string, std::vector<ModelVertex>> raw_models;
   try {
     auto meshes = build_decorations(layout_,pack,packs_.front());
     auto stage = [&](PropBuffer& gpu, const std::vector<TerrainVertex>& vertices) {
@@ -422,8 +423,9 @@ bool Renderer::activate_pack(int index, std::string& error) {
     stage(props.duck,meshes.duck);
     auto stage_model = [&](const std::string& slot, const ArtPack& source) {
       if (props.models.count(slot)) return;
-      upload_model(props.models[slot],
-                   read_obj_model(source.models.at(slot), source.directory));
+      auto model = read_obj_model(source.models.at(slot), source.directory);
+      upload_model(props.models[slot], model);
+      raw_models.emplace(slot, std::move(model));
     };
     for (const auto& entry : pack.models) stage_model(entry.first, pack);
     for (const auto& entry : packs_.front().models) stage_model(entry.first, packs_.front());
@@ -434,6 +436,7 @@ bool Renderer::activate_pack(int index, std::string& error) {
     return false;
   }
   std::swap(props,decorations_);
+  models_.swap(raw_models);
   release_decorations(props);
   backdrop_aspect_=aspect;
   textures_.swap(staged);
@@ -1489,6 +1492,154 @@ bool Renderer::capture_thumbnail(const CreativeMapData& map,CreativeThumbnail& t
   return true;
 }
 
+bool Renderer::capture_screenshot(int width, int height, std::vector<unsigned char>& rgba) {
+  if (width <= 0 || height <= 0 || width > 16384 || height > 16384) return false;
+  const std::size_t stride = static_cast<std::size_t>(width) * 4;
+  std::vector<unsigned char> flipped;
+  try {
+    flipped.resize(stride * static_cast<std::size_t>(height));
+  } catch (const std::exception&) {
+    return false;
+  }
+  gl_.read_pixels(0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE, flipped.data());
+  rgba.resize(flipped.size());
+  for (int y = 0; y < height; ++y) {
+    const auto* source = flipped.data() + stride * static_cast<std::size_t>(height - 1 - y);
+    auto* target = rgba.data() + stride * static_cast<std::size_t>(y);
+    std::copy(source, source + stride, target);
+  }
+  return true;
+}
+
+bool Renderer::scene_models(std::map<std::string, std::vector<ModelVertex>>& models,
+                            std::string& error) const {
+  if (models_.empty()) {
+    error = "No decoration models loaded";
+    return false;
+  }
+  models = models_;
+  return true;
+}
+
+void Renderer::draw_object_library(const Creative& e,int width,int height) {
+  const float aspect=float(width)/height;
+  const int n=int(e.object_choices.size());
+  const int start=e.object_focus/Creative::page_size*Creative::page_size;
+  const int end=std::min(start+Creative::page_size,n);
+  const bool assigning=e.panel==BuildPanel::ObjectAssign;
+  TerrainMesh page;
+  auto text=[&](const auto& name,float x,float y,float scale,Color color) {
+    sign_text(page,title_glyphs_,name,x,y,scale,aspect,color);
+  };
+  rounded_panel(page,-.95f,-.93f,1.90f,1.86f,.065f,aspect,parchment);
+  rounded_panel(page,-.91f,.63f,1.82f,.24f,.04f,aspect,pine);
+  text(assigning?U"指定物件快捷槽":U"物件库",-.72f,.75f,.0049f,honey);
+  constexpr std::u32string_view categories[]={U"基本体",U"装饰"};
+  for (int i=0;i<2;++i) {
+    const float x=-.10f+.30f*i;
+    if (i==e.object_category) rounded_panel(page,x-.13f,.675f,.26f,.15f,.035f,aspect,honey);
+    text(categories[i],x,.75f,.0041f,i==e.object_category?pine:parchment);
+  }
+  auto x=[](int i){return -.69f+.46f*(i%Creative::columns);};
+  auto y=[](int i){return .34f-.49f*((i%Creative::page_size)/Creative::columns);};
+  for (int i=start;i<end;++i) {
+    const bool active=i==e.object_focus;
+    const auto& resource=e.object_catalog[e.object_choices[i]].resource;
+    rounded_panel(page,x(i)-.213f,y(i)-.224f,.426f,.452f,.04f,aspect,
+                  active?pine:Color{.89f,.86f,.74f});
+    const auto label=object_display_name(resource);
+    text(label,x(i),y(i)+.04f,.00355f,active?honey:ink);
+    append_text(page,resource,x(i)-.15f,y(i)-.14f,.0042f,active?parchment:Color{.45f,.48f,.43f});
+  }
+  if (!n) text(e.object_category==0?U"没有可用基本体":U"没有可用装饰",0,.08f,.005f,pine);
+  if (assigning) {
+    text(U"指定快捷槽",-.65f,-.53f,.0039f,pine);
+    for (int i=0;i<7;++i) {
+      float u=-.29f+.17f*i;
+      rounded_panel(page,u-.07f,-.61f,.14f,.16f,.03f,aspect,i==e.object_assign_slot?honey:pine);
+      append_text(page,std::to_string(i+1),u-.019f,-.56f,.008f,i==e.object_assign_slot?ink:parchment);
+    }
+  } else if (n) {
+    const auto label=object_display_name(e.object_catalog[e.object_choices[std::clamp(e.object_focus,0,n-1)]].resource);
+    text(label,-.55f,-.53f,.0042f,ink);
+    append_text(page,std::to_string(e.object_focus+1)+"/"+std::to_string(n),.59f,-.56f,.008f,pine);
+  }
+  rounded_panel(page,-.91f,-.86f,1.82f,.17f,.04f,aspect,pine);
+#ifdef _WIN32
+  text(assigning?U"方向键选槽   ENTER 绑定   ESC 取消":
+       U"方向键选择   Q/E 分类   ENTER 使用   X 设快捷   ESC 返回",
+       0,-.77f,.0033f,parchment);
+#else
+  text(assigning?U"方向键选槽   A 绑定   B 取消":
+       U"方向键选择   L/R 分类   A 使用   X 设快捷   B 返回",
+       0,-.77f,.0034f,parchment);
+#endif
+  upload(hud_gpu_,page);
+  draw_mesh(hud_gpu_,false);
+}
+
+void Renderer::draw_object_tools(TerrainMesh& panel,const Creative& e,float aspect) {
+  constexpr int count=static_cast<int>(ObjectAction::Back)+1;
+  constexpr std::u32string_view labels[]={
+      U"选中/切换",U"X -0.25",U"X +0.25",U"Z -0.25",U"Z +0.25",
+      U"左转 60°",U"右转 60°",U"缩小",U"放大",U"更换颜色",
+      U"更换贴图",U"高光 -",U"高光 +",U"绑定/解除",U"删除物件",U"返回"};
+  static_assert(std::size(labels)==count);
+  rounded_panel(panel,-.91f,-.88f,1.82f,1.73f,.06f,aspect,pine);
+  sign_text(panel,title_glyphs_,U"物件工具",-.65f,.76f,.0048f,aspect,honey);
+  if (const auto* object=e.selected()) {
+    const auto name=object_display_name(object->resource);
+    sign_text(panel,title_glyphs_,name,-.15f,.76f,.0038f,aspect,parchment);
+  } else sign_text(panel,title_glyphs_,U"未选中物件",-.15f,.76f,.0038f,aspect,parchment);
+  const int rows=(count+1)/2;
+  for (int i=0;i<count;++i) {
+    const int col=i/rows, row=i%rows;
+    const float cx=col==0?-.44f:.44f;
+    const float y=.61f-.134f*row;
+    const bool active=i==std::clamp(e.object_tool_focus,0,count-1);
+    if (active) rounded_panel(panel,cx-.36f,y-.065f,.72f,.13f,.028f,aspect,honey);
+    sign_text(panel,title_glyphs_,labels[i],cx,y,.0038f,aspect,active?pine:parchment);
+  }
+  rounded_panel(panel,-.91f,-.93f,1.82f,.13f,.04f,aspect,pine);
+#ifdef _WIN32
+  sign_text(panel,title_glyphs_,U"方向键选择   ENTER 执行   ESC 返回   CTRL+Z 撤销",
+            0,-.86f,.0032f,aspect,parchment);
+#else
+  sign_text(panel,title_glyphs_,U"方向键选择   A 执行   B 返回",0,-.86f,.0038f,aspect,parchment);
+#endif
+}
+
+void Renderer::draw_lighting(TerrainMesh& panel,const Creative& e,float aspect) {
+  constexpr int count=static_cast<int>(LightAction::Back)+1;
+  constexpr std::u32string_view labels[]={
+      U"方位 -15°",U"方位 +15°",U"高度 +15°",U"高度 -15°",U"上一光色",
+      U"下一光色",U"强度 -",U"强度 +",U"重置光照",U"返回"};
+  static_assert(std::size(labels)==count);
+  rounded_panel(panel,-.91f,-.88f,1.82f,1.73f,.06f,aspect,pine);
+  sign_text(panel,title_glyphs_,U"光照",-.66f,.76f,.0048f,aspect,honey);
+  const auto unit=e.lighting.normalized_direction();
+  const int azimuth=int(std::lround(std::atan2(unit[2],unit[0])*57.29578f));
+  const int elevation=int(std::lround(std::asin(std::clamp(unit[1],-1.f,1.f))*57.29578f));
+  std::string info="AZ "+std::to_string(azimuth)+"  EL "+std::to_string(elevation)+
+                   "  I "+std::to_string(int(std::lround(e.lighting.intensity*100.f)))+"%";
+  append_text(panel,info,-.18f,.755f,.0058f,parchment);
+  const int rows=(count+1)/2;
+  for (int i=0;i<count;++i) {
+    const int col=i/rows, row=i%rows;
+    const float cx=col==0?-.44f:.44f;
+    const float y=.58f-.134f*row;
+    const bool active=i==std::clamp(e.light_focus,0,count-1);
+    if (active) rounded_panel(panel,cx-.36f,y-.065f,.72f,.13f,.028f,aspect,honey);
+    sign_text(panel,title_glyphs_,labels[i],cx,y,.0038f,aspect,active?pine:parchment);
+  }
+  rounded_panel(panel,-.91f,-.93f,1.82f,.13f,.04f,aspect,pine);
+#ifdef _WIN32
+  sign_text(panel,title_glyphs_,U"方向键选择   ENTER 执行   ESC 返回",0,-.86f,.0034f,aspect,parchment);
+#else
+  sign_text(panel,title_glyphs_,U"方向键选择   A 执行   B 返回",0,-.86f,.0038f,aspect,parchment);
+#endif
+}
+
 void Renderer::draw_library(const Creative& e,int width,int height) {
   const float aspect=float(width)/height;
   const int n=int(e.choices.size());
@@ -1574,6 +1725,11 @@ void Renderer::draw_editor(const AppState& state, const Camera& camera, int widt
     draw_library(e,width,height);
     return;
   }
+  if (e.object_browsing() || e.panel==BuildPanel::ObjectAssign) {
+    gl_.uniform_matrix(terrain_mvp_,1,GL_FALSE,ui_identity.data());
+    draw_object_library(e,width,height);
+    return;
+  }
   const float aspect=float(width)/height;
   const float f=1.7320508f;
   const Matrix projection={f/aspect,0,0,0, 0,f,0,0, 0,0,-1.002002f,-1, 0,0,-.2002002f,0};
@@ -1627,6 +1783,14 @@ void Renderer::draw_editor(const AppState& state, const Camera& camera, int widt
   gl_.uniform3(terrain_offset_,0,0,0);
   gl_.uniform_matrix(terrain_mvp_,1,GL_FALSE,ui_identity.data());
   TerrainMesh hud;
+  if (e.panel==BuildPanel::ObjectTools || e.panel==BuildPanel::Lighting) {
+    if (e.panel==BuildPanel::ObjectTools) draw_object_tools(hud,e,aspect);
+    else draw_lighting(hud,e,aspect);
+    upload(hud_gpu_,hud);
+    draw_mesh(hud_gpu_,false);
+    gl_.enable(GL_DEPTH_TEST);
+    return;
+  }
   rounded_panel(hud,-.94f,.78f,.68f,.14f,.04f,aspect,pine);
   sign_text(hud,title_glyphs_,tile_name(current.template_index),-.70f,.85f,.0042f,aspect,parchment);
   append_text(hud,std::to_string(current.rotation*60),-.46f,.826f,.007f,honey);
@@ -1680,28 +1844,33 @@ void Renderer::draw_editor(const AppState& state, const Camera& camera, int widt
   }
   if (e.panel==BuildPanel::Tools) {
     const int first=static_cast<int>(e.first_tool());
-    const int count=static_cast<int>(BuildTool::Save)+1-first;
-    const float top=.73f, step=.122f, bottom=top-step*count-.24f;
-    rounded_panel(hud,-.92f,bottom,.61f,top-bottom,.05f,aspect,pine);
-    sign_text(hud,title_glyphs_,occupied?U"地块操作":U"建造工具",-.615f,top-.11f,.0045f,aspect,honey);
+    const int count=static_cast<int>(BuildTool::Screenshot)+1-first;
     const std::u32string_view labels[]={U"复制",U"替换",U"删除",U"撤销",U"重做",
                                       e.show_grid?U"隐藏网格":U"显示网格",
-                                      e.river_snap?U"关闭河流吸附":U"开启河流吸附",U"镜头取景",U"摄影模式",U"保存世界"};
+                                      e.river_snap?U"关闭河流吸附":U"开启河流吸附",U"镜头取景",U"摄影模式",U"保存世界",
+                                      U"物件库",U"物件工具",U"光照",U"清除布景",U"物件模式",
+                                      U"导出 OBJ",U"截图"};
+    const int rows=(count+1)/2;
+    rounded_panel(hud,-.90f,-.88f,1.80f,1.72f,.06f,aspect,pine);
+    sign_text(hud,title_glyphs_,occupied?U"地块操作":U"建造工具",-.65f,.75f,.0046f,aspect,honey);
     for (int i=first;i<first+count;++i) {
       const auto action=static_cast<BuildTool>(i);
-      const float y=top-.30f-(i-first)*step;
+      const int offset=i-first;
+      const int col=offset/rows, row=offset%rows;
+      const float cx=col==0?-.44f:.44f;
+      const float y=.60f-.132f*row;
       const bool active=e.tool==action;
       const bool enabled=e.enabled(action);
-      if (active) rounded_panel(hud,-.88f,y-.059f,.53f,.118f,.028f,aspect,enabled?honey:ink);
+      if (active) rounded_panel(hud,cx-.34f,y-.064f,.68f,.128f,.028f,aspect,enabled?honey:ink);
       const auto color=!enabled?Color{.55f,.62f,.59f}:active?pine:parchment;
-      sign_text(hud,title_glyphs_,labels[i],-.615f,y,.0043f,aspect,color);
+      sign_text(hud,title_glyphs_,labels[i],cx,y,.00375f,aspect,color);
     }
     rounded_panel(hud,-.91f,-.93f,1.82f,.13f,.04f,aspect,pine);
 #ifdef _WIN32
-    sign_text(hud,title_glyphs_,U"上下选择   ENTER 确认   ESC 返回   CTRL+Z 撤销   CTRL+Y 重做",
+    sign_text(hud,title_glyphs_,U"方向键选择   ENTER 确认   ESC 返回   CTRL+Z/Y 撤销重做",
               0,-.86f,.0031f,aspect,parchment);
 #else
-    sign_text(hud,title_glyphs_,U"上下选择    A 确认    B 返回",0,-.86f,.0038f,aspect,parchment);
+    sign_text(hud,title_glyphs_,U"方向键选择    A 确认    B 返回",0,-.86f,.0038f,aspect,parchment);
 #endif
     upload(hud_gpu_,hud);
     draw_mesh(hud_gpu_,false);
@@ -1728,22 +1897,36 @@ void Renderer::draw_editor(const AppState& state, const Camera& camera, int widt
     gl_.enable(GL_DEPTH_TEST);
     return;
   }
-  if (!e.staging() && e.slots_visible()) for (int i=0;i<7;++i) {
+  const bool object_mode=e.edit_mode==EditMode::Object && e.panel==BuildPanel::Map;
+  if (!e.staging() && e.slots_visible() && !object_mode) for (int i=0;i<7;++i) {
     const float u=(i-3)*.192f;
     const bool selected=e.slots[i]==e.brush.template_index && i==e.slot;
     rounded_panel(hud,u-.089f,-.77f,.178f,.222f,.024f,aspect,selected?honey:parchment);
     append_text(hud,std::to_string(i+1),u-.078f,-.753f,.0046f,ink);
   }
+  if (!e.staging() && e.slots_visible() && object_mode) for (int i=0;i<7;++i) {
+    const float u=(i-3)*.192f;
+    const bool selected=e.object_slots[i]==e.object_brush && i==e.object_slot;
+    rounded_panel(hud,u-.089f,-.77f,.178f,.222f,.024f,aspect,selected?honey:parchment);
+    append_text(hud,std::to_string(i+1),u-.078f,-.753f,.0042f,ink);
+    sign_text(hud,title_glyphs_,object_display_name(e.object_slots[i]),u,-.635f,.00255f,aspect,ink);
+  }
+  if (object_mode) {
+    rounded_panel(hud,-.23f,.79f,.46f,.12f,.04f,aspect,honey);
+    sign_text(hud,title_glyphs_,U"物件模式",0,.828f,.0036f,aspect,pine);
+  }
   if (e.slots_visible()) rounded_panel(hud,-.95f,-.94f,1.9f,.13f,.04f,aspect,pine);
 #ifdef _WIN32
   if (e.slots_visible()) sign_text(hud,title_glyphs_,e.panel==BuildPanel::Move?U"IJKL 移格   Q/E 旋转   ENTER 放下   ESC 取消":
             e.panel==BuildPanel::Replace?U"Q/E 旋转   ENTER 确认替换   ESC 取消":
-            occupied?U"ENTER 拿起    Q/E 旋转    Y 操作    X 地块库    ESC 返回":
-            U"X 地块库   Q/E 旋转   1-7 切换   ENTER 放置   Y 工具   ESC 返回",
+            object_mode?U"X 物件库   Q/E 旋转物件   ENTER 放置   O 物件工具   H 光照   M 地块模式":
+            occupied?U"ENTER 拿起    Q/E 旋转    Y 操作    X 地块库    M 物件模式    ESC 返回":
+            U"X 地块库   Q/E 旋转   1-7 切换   ENTER 放置   Y 工具   M 物件模式   ESC 返回",
             0,-.872f,.00305f,aspect,parchment);
 #else
   if (e.slots_visible()) sign_text(hud,title_glyphs_,e.panel==BuildPanel::Move?U"右摇杆移格    L/R 旋转    A 放下    B 取消":
             e.panel==BuildPanel::Replace?U"L/R 旋转    A 确认替换    B 取消":
+            object_mode?U"X 物件库   L/R 旋转   A 放置   Y 工具   START 切换模式":
             occupied?U"A 拿起    L/R 旋转    Y 操作    X 地块库    B 返回":
             U"X 地块库   L/R 旋转   L2/R2 切换   A 放置   Y 工具   B 返回",
             0,-.872f,.0031f,aspect,parchment);
@@ -1937,6 +2120,22 @@ void Renderer::draw_objects(const Creative& e) {
   for (const auto& object : e.objects)
     if (!e.hidden_by_preview(object)) draw_object(object);
   for (const auto& object : editor_extras_) draw_object(object);
+  if (!e.photo_mode)
+  if (const auto* selected = e.selected()) {
+    const auto world = object_transform(*selected, editor_preview_);
+    gl_.uniform3(terrain_offset_, world.position[0], 0.06f, world.position[2]);
+    gl_.uniform1(terrain_rotation_, world.rotation);
+    gl_.uniform1(terrain_scale_, std::clamp(world.scale, 0.55f, 2.5f));
+    gl_.uniform3(terrain_tint_, 1.f, .79f, .29f);
+    gl_.uniform1(terrain_unlit_, 1);
+    gl_.uniform1(terrain_textured_, 0);
+    gl_.uniform3(diffuse_, 1, 1, 1);
+    gl_.uniform1(specular_, 0);
+    draw_mesh(grid_rings_[0],false);
+    gl_.uniform1(terrain_unlit_, 0);
+    gl_.uniform1(terrain_scale_, 1);
+    gl_.uniform1(terrain_rotation_, 0);
+  }
   gl_.uniform3(terrain_offset_, 0, 0, 0);
   gl_.uniform1(terrain_rotation_, 0);
   gl_.uniform1(terrain_scale_, 1);

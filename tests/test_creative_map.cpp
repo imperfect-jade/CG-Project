@@ -146,6 +146,21 @@ int main() {
   assert(!CreativeMapStore::write(path, changed));
   assert(CreativeMapStore::read(path, still).empty() &&
          same(still.lighting.intensity, 1.3f));
+  // A saved map converts into a fixed Normal deck; only template identities survive.
+  DeckSnapshot deck;
+  assert(load_deck_snapshot(path, deck).empty());
+  assert(deck.playable() && deck.total() == 2);
+  assert(deck.counts[0] == 1 && deck.counts[base_template_count] == 1);
+  const auto empty_path = folder / "empty.hcw";
+  CreativeMapData empty = sample_map(7);
+  empty.board.clear();
+  empty.objects.clear();
+  assert(CreativeMapStore::write(empty_path, empty));
+  DeckSnapshot untouched_deck = deck;
+  assert(load_deck_snapshot(empty_path, deck) == U"地图为空");
+  assert(deck == untouched_deck);
+  assert(!load_deck_snapshot(corrupt, deck).empty());
+  assert(deck == untouched_deck);
   fs::remove(blocked);
 
   // Thumbnails round-trip and reject invalid dimensions or headers.

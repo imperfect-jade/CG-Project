@@ -1,5 +1,6 @@
 #pragma once
 #include "game/session.hpp"
+#include "game/deck_snapshot.hpp"
 #include "scene/camera.hpp"
 #include "scene/lighting.hpp"
 #include "scene/scene_object.hpp"
@@ -38,6 +39,11 @@ struct CreativeThumbnail {
 std::u32string creative_world_name(int number);
 std::filesystem::path creative_world_path(const std::filesystem::path& folder, int number);
 std::filesystem::path creative_thumbnail_path(const std::filesystem::path& map);
+
+// Reads a saved map and converts it into a Normal custom-challenge deck.
+// Returns an empty view on success, or a player-facing error otherwise.
+std::u32string_view load_deck_snapshot(const std::filesystem::path& path,
+                                       DeckSnapshot& snapshot);
 
 struct CreativeMapStore {
   static std::vector<CreativeMapEntry> list(const std::filesystem::path& folder, std::error_code& ec);

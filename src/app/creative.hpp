@@ -7,18 +7,54 @@
 #include <cstdint>
 #include <filesystem>
 #include <deque>
+#include <string>
+#include <string_view>
 #include <optional>
 #include <vector>
 
-enum class BuildPanel { Map, Library, Assign, Tools, Move, ReplaceLibrary, Replace, ReplaceChoice, ConfirmDelete, Leave };
+enum class BuildPanel { Map, Library, Assign, Tools, Move, ReplaceLibrary, Replace, ReplaceChoice, ConfirmDelete, Leave,
+                       ObjectLibrary, ObjectAssign, ObjectTools, Lighting };
 
-enum class BuildTool { Copy, Replace, Delete, Undo, Redo, Grid, RiverSnap, Fit, Photo, Save };
+enum class BuildTool { Copy, Replace, Delete, Undo, Redo, Grid, RiverSnap, Fit, Photo, Save,
+                       ObjectLibrary, ObjectTools, Lighting, ClearScenery, ObjectMode, ExportObj, Screenshot };
+
+enum class EditMode { Tile, Object };
+
+enum class ObjectAction {
+  Select, MoveXMinus, MoveXPlus, MoveZMinus, MoveZPlus,
+  RotateLeft, RotateRight, ScaleDown, ScaleUp, Color, Texture,
+  SpecularDown, SpecularUp, Bind, Delete, Back
+};
+
+enum class LightAction {
+  AzimuthMinus, AzimuthPlus, ElevationUp, ElevationDown,
+  ColorPrev, ColorNext, IntensityDown, IntensityUp, Reset, Back
+};
+
+struct ObjectCatalogEntry {
+  std::string resource;
+  ObjectKind kind = ObjectKind::Model;
+  PrimitiveKind primitive = PrimitiveKind::Cube;
+};
+
+std::u32string object_display_name(std::string_view resource);
 
 struct Creative {
   static constexpr int columns = 4, page_size = 8;
   static constexpr int type_count = base_template_count + landmarks.size();
   static constexpr std::array<int,7> defaults{0,1,2,18,19,20,3};
   std::array<int,7> slots = defaults;
+  std::array<std::string,7> object_slots{
+      "primitive.cube", "primitive.sphere", "primitive.cylinder", "primitive.cone",
+      "primitive.hex_prism", "primitive.frustum", "tree.broadleaf"};
+  std::string object_brush = "primitive.cube";
+  EditMode edit_mode = EditMode::Tile;
+  int object_slot = 0, object_category = 0, object_focus = 0, object_assign_slot = 0;
+  int object_tool_focus = 0, light_focus = 0;
+  std::vector<ObjectCatalogEntry> object_catalog;
+  std::vector<int> object_choices;
+  bool export_requested = false;
+  bool screenshot_requested = false;
   BuildPanel panel = BuildPanel::Map;
   HexCoord cursor{};
   bool show_grid = true;
@@ -42,7 +78,19 @@ struct Creative {
   CreativeMapData snapshot(int number, const Camera& camera) const;
   void restore(const CreativeMapData& data);
   std::uint64_t edits() const { return edit_version; }
-  void set_decoration_layout(const DecorationLayout* layout) { decorations = layout; }
+  void set_decoration_layout(const DecorationLayout* layout);
+  void toggle_mode();
+  bool object_browsing() const { return panel==BuildPanel::ObjectLibrary || panel==BuildPanel::ObjectAssign; }
+  bool object_resource_valid(std::string_view resource) const;
+  void open_object_library();
+  void open_object_tools();
+  void open_lighting();
+  void change_object_category(int step);
+  void select_object_slot(int index);
+  void select_object_resource(const std::string& resource);
+  bool place_object_brush();
+  bool run_object_action(ObjectAction action);
+  bool run_light_action(LightAction action);
   void open_library();
   void open_tools();
   void toggle_photo() { photo_mode=!photo_mode; ++revision; }
@@ -84,6 +132,8 @@ struct Creative {
   void set_light_direction(float x, float y, float z);
   void set_light_color(std::array<float, 3> color);
   void adjust_light_intensity(float delta);
+  void adjust_light_direction(float azimuth_delta, float elevation_delta);
+  void reset_lighting();
   void cycle_light_color(int step);
   bool move_selected_object(float dx, float dz);
   bool rotate_selected_object(int steps);
@@ -142,6 +192,9 @@ struct Creative {
   void use_tool();
   void sanitize_selection();
   std::bitset<landmarks.size()> unlocked;
+  void rebuild_object_catalog();
+  void filter_objects();
   void filter();
   void select(int id);
+  std::string default_object_slot(int index) const;
 };
