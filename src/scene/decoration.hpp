@@ -11,6 +11,9 @@ struct DecorationBounds {
 };
 DecorationBounds decoration_bounds(const std::vector<TerrainVertex>& vertices);
 
+// Project the diameter of a unit-radius tile at its centre depth.
+int decoration_lod(float pixel_diameter, int previous = -1);
+
 struct DecorationPose {
   std::string key;
   int rotation;
@@ -36,4 +39,4 @@ struct DecorationMeshes {
   std::vector<TerrainVertex> village, duck;
 };
 DecorationMeshes build_decorations(const std::filesystem::path& layout, const ArtPack& pack,
-                                   const ArtPack& defaults);
+                                   const ArtPack& defaults, int lod = 0);

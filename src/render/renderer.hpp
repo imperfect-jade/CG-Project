@@ -108,13 +108,14 @@ class Renderer {
   };
   struct PropBuffer { GLuint vertex = 0; GLsizei count = 0; DecorationBounds bounds; };
   struct PropBuffers {
-    std::map<std::string,PropBuffer> tiles;
+    std::array<std::map<std::string,PropBuffer>,4> tiles;
     std::map<std::string,PropBuffer> models;
     PropBuffer village, duck;
   };
   PropBuffers decorations_;
   std::array<PropBuffer, primitive_count> primitives_{};
-  struct ShoreInstance { HexCoord coord; std::string key; int rotation; };
+  std::vector<int> tile_lods_;
+  struct ShoreInstance { std::size_t tile; HexCoord coord; std::string key; int rotation; };
   std::vector<ShoreInstance> shores_;
   std::filesystem::path layout_;
   void release_decorations(PropBuffers& buffers);
@@ -127,7 +128,8 @@ class Renderer {
   void upload(GpuMesh& gpu, const TerrainMesh& mesh);
   void draw_mesh(const GpuMesh& mesh, bool textured);
   void upload_board(const std::vector<PlacedTile>& placed);
-  void draw_board(const std::vector<PlacedTile>& placed, const std::array<float,16>* decoration_mvp);
+  void draw_board(const std::vector<PlacedTile>& placed, const std::array<float,16>* decoration_mvp,
+                  float diameter_scale=0);
   std::vector<PlacedTile> editor_preview_;
   std::vector<SceneObject> editor_extras_;
   DecorationLayout layout_data_;

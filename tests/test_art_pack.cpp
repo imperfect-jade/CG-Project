@@ -80,6 +80,16 @@ static void check_decoration_bounds() {
 
 int main(int argc, char** argv) {
   check_decoration_bounds();
+  assert(decoration_lod(360)==0 && decoration_lod(359)==1);
+  assert(decoration_lod(240)==1 && decoration_lod(239)==2);
+  assert(decoration_lod(130)==2 && decoration_lod(129)==3);
+  assert(decoration_lod(325,0)==0 && decoration_lod(323,0)==1);
+  assert(decoration_lod(395,1)==1 && decoration_lod(397,1)==0);
+  assert(decoration_lod(217,1)==1 && decoration_lod(215,1)==2);
+  assert(decoration_lod(263,2)==2 && decoration_lod(265,2)==1);
+  assert(decoration_lod(118,2)==2 && decoration_lod(116,2)==3);
+  assert(decoration_lod(142,3)==3 && decoration_lod(144,3)==2);
+  assert(decoration_lod(500,3)==0 && decoration_lod(50,0)==3);
   assert(argc == 2);
   namespace fs = std::filesystem;
   const fs::path packs = fs::u8path(argv[1]);
@@ -100,6 +110,22 @@ int main(int argc, char** argv) {
   const auto layout = packs.parent_path()/"layouts"/"countryside.json";
   const auto& defaults = catalog.front();
   const auto valley = build_decorations(layout,defaults,defaults);
+  std::map<std::string,std::size_t> previous;
+  for (const auto& [key,mesh] : valley.tiles) previous[key]=mesh.size();
+  for (int level=1;level<=3;++level) {
+    for (const auto& [slot,path] : defaults.models) {
+      const auto folder=path.parent_path()/("lod"+std::to_string(level));
+      const auto mesh=read_obj_model(folder/path.filename(),defaults.directory);
+      assert(!mesh.empty() && mesh.size()%3==0);
+    }
+    const auto simplified=build_decorations(layout,defaults,defaults,level);
+    assert(simplified.tiles.size()==valley.tiles.size());
+    assert(simplified.village.empty() && simplified.duck.empty());
+    for (const auto& [key,mesh] : simplified.tiles) {
+      assert(!mesh.empty() && mesh.size()<previous.at(key));
+      previous[key]=mesh.size();
+    }
+  }
   const auto autumn = build_decorations(layout,catalog[1],defaults);
   const auto spring = build_decorations(layout,catalog[2],defaults);
   const auto mill = read_obj_model(defaults.models.at("landmark.watermill"),defaults.directory);

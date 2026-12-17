@@ -11,6 +11,7 @@ int main() {
   Performance p;
   FrameStats f;
   f.scene="normal";
+  f.lod_tiles={7,11,13,17};
   f.draw(300);
   f.group=FrameStats::Overlay;
   f.draw(6);
@@ -32,10 +33,11 @@ int main() {
   std::string row;
   int count=0;
   while (std::getline(rows,row)) {
-    assert(std::count(row.begin(),row.end(),',')==36);
+    assert(std::count(row.begin(),row.end(),',')==40);
     ++count;
   }
   assert(count==48);
+  assert(csv.str().find(",7,11,13,17,")!=std::string::npos);
   file.close();
   p.start(path);
   assert(p.failed);

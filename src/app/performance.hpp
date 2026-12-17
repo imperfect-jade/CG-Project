@@ -10,6 +10,7 @@ struct FrameStats {
   enum Group { Interface, Terrain, Props, Objects, Overlay, Groups };
   struct Counts { unsigned calls=0, triangles=0; };
   std::array<Counts, Groups> draws{};
+  std::array<unsigned,4> lod_tiles{};
   Group group=Interface;
   void draw(unsigned vertices) {
     ++draws[group].calls;

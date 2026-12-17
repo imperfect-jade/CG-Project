@@ -35,6 +35,18 @@ bool DecorationBounds::intersects(const std::array<float,16>& mvp, float x, floa
   return true;
 }
 
+int decoration_lod(float pixels, int previous) {
+  constexpr float thresholds[]={360.f,240.f,130.f};
+  if (previous<0) {
+    int level=0;
+    while (level<3 && pixels<thresholds[level]) ++level;
+    return level;
+  }
+  while (previous>0 && pixels>=1.1f*thresholds[previous-1]) --previous;
+  while (previous<3 && pixels<.9f*thresholds[previous]) ++previous;
+  return previous;
+}
+
 DecorationPose decoration_pose(const Tile& tile, const std::string& landmark) {
   if (!tile.is_river())
     return {landmark.empty() ? std::string(tile.edges.begin(),tile.edges.end()) : landmark, tile.rotation};
@@ -101,12 +113,24 @@ DecorationLayout read_decoration_layout(const std::filesystem::path& layout) {
 }
 
 DecorationMeshes build_decorations(const std::filesystem::path& layout, const ArtPack& pack,
-                                   const ArtPack& defaults) {
+                                   const ArtPack& defaults, int lod) {
   const auto parsed = read_decoration_layout(layout);
 
   std::map<std::string,std::vector<ModelVertex>> models;
   auto load_model = [&](const std::string& slot, const ArtPack& source) {
-    models.emplace(slot,read_obj_model(source.models.at(slot),source.directory));
+    const auto& original=source.models.at(slot);
+    if (pack.id=="valley" && source.id=="valley") {
+      for (int level=lod;level>0;--level) {
+        const auto folder=original.parent_path()/("lod"+std::to_string(level));
+        auto candidate=folder/original.filename();
+        if (!std::filesystem::is_regular_file(candidate) ||
+            !std::filesystem::is_regular_file(candidate.replace_extension(".mtl"))) continue;
+        const auto path=pack_file(source.directory,folder,original.filename().u8string(),".obj");
+        models.emplace(slot,read_obj_model(path,source.directory));
+        return;
+      }
+    }
+    models.emplace(slot,read_obj_model(original,source.directory));
   };
   for (const auto& entry : pack.models) load_model(entry.first,pack);
   auto place = [&](std::vector<TerrainVertex>& vertices, const std::string& slot,
@@ -131,6 +155,7 @@ DecorationMeshes build_decorations(const std::filesystem::path& layout, const Ar
       place(vertices,instance.model,instance.x,.14f+instance.lift,instance.z,
             instance.scale,instance.yaw);
   }
+  if (lod>0) return meshes;
   // One continuous diorama. Keep the approach from +Z clear for the camera.
   auto& village = meshes.village;
   place(village,"building.cottage",0,0,0,1,0);

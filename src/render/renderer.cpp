@@ -414,7 +414,6 @@ bool Renderer::activate_pack(int index, std::string& error) {
   PropBuffers props;
   std::map<std::string, std::vector<ModelVertex>> raw_models;
   try {
-    auto meshes = build_decorations(layout_,pack,packs_.front());
     auto stage = [&](PropBuffer& gpu, const std::vector<TerrainVertex>& vertices) {
       gl_.gen_buffers(1,&gpu.vertex);
       gl_.bind_buffer(GL_ARRAY_BUFFER,gpu.vertex);
@@ -424,9 +423,25 @@ bool Renderer::activate_pack(int index, std::string& error) {
       gpu.count = static_cast<GLsizei>(vertices.size());
       gpu.bounds=decoration_bounds(vertices);
     };
-    for (const auto& entry : meshes.tiles) stage(props.tiles[entry.first],entry.second);
-    stage(props.village,meshes.village);
-    stage(props.duck,meshes.duck);
+    const int levels=pack.id=="valley" ? 4 : 1;
+    for (int level=0;level<levels;++level) {
+      auto meshes=build_decorations(layout_,pack,packs_.front(),level);
+      for (const auto& entry : meshes.tiles) {
+        auto& gpu=props.tiles[level][entry.first];
+        stage(gpu,entry.second);
+        if (level>0) {
+          // Use one conservative volume across switches, including landmark roofs.
+          auto& bounds=props.tiles[0].at(entry.first).bounds;
+          bounds.radius=std::max(bounds.radius,gpu.bounds.radius);
+          bounds.bottom=std::min(bounds.bottom,gpu.bounds.bottom);
+          bounds.top=std::max(bounds.top,gpu.bounds.top);
+        }
+      }
+      if (level==0) {
+        stage(props.village,meshes.village);
+        stage(props.duck,meshes.duck);
+      }
+    }
     auto stage_model = [&](const std::string& slot, const ArtPack& source) {
       if (props.models.count(slot)) return;
       auto model = read_obj_model(source.models.at(slot), source.directory);
@@ -442,6 +457,7 @@ bool Renderer::activate_pack(int index, std::string& error) {
     return false;
   }
   std::swap(props,decorations_);
+  tile_lods_.clear();
   models_.swap(raw_models);
   release_decorations(props);
   backdrop_aspect_=aspect;
@@ -1984,7 +2000,8 @@ void Renderer::draw_editor(const AppState& state, const Camera& camera, int widt
 }
 
 void Renderer::release_decorations(PropBuffers& buffers) {
-  for (auto& entry : buffers.tiles) gl_.delete_buffers(1,&entry.second.vertex);
+  for (auto& level : buffers.tiles)
+    for (auto& entry : level) gl_.delete_buffers(1,&entry.second.vertex);
   for (auto& entry : buffers.models) gl_.delete_buffers(1,&entry.second.vertex);
   gl_.delete_buffers(1,&buffers.village.vertex);
   gl_.delete_buffers(1,&buffers.duck.vertex);
@@ -2073,7 +2090,7 @@ void Renderer::draw_decorations(const Tile& tile) {
 
 void Renderer::draw_props(const std::string& key, int rotation) {
   gl_.uniform1(terrain_rotation_, rotation * 1.04719755f);
-  draw_props(decorations_.tiles.at(key));
+  draw_props(decorations_.tiles[0].at(key));
 }
 
 void Renderer::draw_props(const PropBuffer& props) {
@@ -2127,11 +2144,12 @@ void Renderer::upload_board(const std::vector<PlacedTile>& placed) {
     upload(board_batches_[board_batch_count_++], board);
     board = {};
   };
-  for (const auto& piece : placed) {
+  for (std::size_t i=0;i<placed.size();++i) {
+    const auto& piece=placed[i];
     const auto contacts = score_placement(placed, piece.coord, piece.tile);
     for (int d=0; d<6; ++d)
       if (const auto* key = shoreline_layout(piece.tile,contacts,d))
-        shores_.push_back({piece.coord,key,5-d});
+        shores_.push_back({i,piece.coord,key,5-d});
     const auto mesh = make_textured_tile(piece.tile, 1.f, .28f, contacts);
     if (board.vertices.size()+mesh.vertices.size() > capacity) flush();
     append_world_tile(board, mesh, piece.coord.q, piece.coord.r, 0);
@@ -2203,16 +2221,26 @@ void Renderer::draw_objects(const Creative& e) {
   gl_.uniform1(specular_, 0);
 }
 
-void Renderer::draw_board(const std::vector<PlacedTile>& pieces, const Matrix* decoration_mvp) {
+void Renderer::draw_board(const std::vector<PlacedTile>& pieces, const Matrix* decoration_mvp,
+                          float diameter_scale) {
   if (stats_) stats_->group=FrameStats::Terrain;
   for (std::size_t i=0; i<board_batch_count_; ++i) draw_mesh(board_batches_[i], true);
   if (stats_) stats_->group=FrameStats::Props;
   if (decoration_mvp) {
-    for (const auto& placed : pieces) {
+    const auto& mvp=*decoration_mvp;
+    const bool use_lod=!decorations_.tiles[1].empty();
+    tile_lods_.resize(pieces.size(),-1);
+    for (std::size_t i=0;i<pieces.size();++i) {
+      const auto& placed=pieces[i];
       const auto pose=decoration_pose(placed.tile,placed.tile.landmark_id());
-      const auto& props=decorations_.tiles.at(pose.key);
+      const auto& full=decorations_.tiles[0].at(pose.key);
       const float x=1.7320508f*(placed.coord.q+.5f*placed.coord.r), z=1.5f*placed.coord.r;
-      if (!props.bounds.intersects(*decoration_mvp,x,z)) continue;
+      const float depth=mvp[3]*x+mvp[7]*.14f+mvp[11]*z+mvp[15];
+      int& level=tile_lods_[i];
+      level=use_lod ? decoration_lod(diameter_scale/std::max(.001f,depth),level) : 0;
+      if (!full.bounds.intersects(mvp,x,z)) continue;
+      const auto& props=level==0 ? full : decorations_.tiles[level].at(pose.key);
+      if (stats_) ++stats_->lod_tiles[level];
       gl_.uniform3(terrain_offset_,x,0,z);
       gl_.uniform1(terrain_rotation_,pose.rotation*1.04719755f);
       draw_props(props);
@@ -2220,7 +2248,10 @@ void Renderer::draw_board(const std::vector<PlacedTile>& pieces, const Matrix* d
   }
   for (const auto& shore : shores_) {
     gl_.uniform3(terrain_offset_,1.7320508f*(shore.coord.q+.5f*shore.coord.r),0,1.5f*shore.coord.r);
-    draw_props(shore.key,shore.rotation);
+    // A joined candidate is appended after the placed board and keeps LOD0.
+    const int level=decoration_mvp && shore.tile<pieces.size() ? tile_lods_[shore.tile] : 0;
+    gl_.uniform1(terrain_rotation_,shore.rotation*1.04719755f);
+    draw_props(decorations_.tiles[level].at(shore.key));
   }
   if (stats_) stats_->group=FrameStats::Interface;
   gl_.uniform3(terrain_offset_,0,0,0);
@@ -2228,6 +2259,7 @@ void Renderer::draw_board(const std::vector<PlacedTile>& pieces, const Matrix* d
 }
 
 void Renderer::prepare_tiles(const GameSession& game, bool joined) {
+  if (cached_seed_!=game.seed() || cached_draw_count_<0) tile_lods_.clear();
   const bool changed = cached_seed_ != game.seed() || cached_draw_count_ != game.draw_count() ||
                        cached_board_size_ != game.board().size() ||
                        cached_unlocks_ != game.opening_profile().unlocked;
@@ -2305,7 +2337,7 @@ void Renderer::draw_normal(const NormalFlow& flow, const Camera& source, int wid
   const int margin = std::max(6, height / 40);
   if (game) {
     prepare_tiles(*game, joined);
-    draw_board(game->board(), &mvp);
+    draw_board(game->board(), &mvp, height*f);
     if (entrance.rise() < .68f) return;
     TerrainMesh markers;
     if (settled && flow.page()!=NormalPage::Review && game->highlight_tasks()) {
@@ -2403,7 +2435,7 @@ void Renderer::draw_normal(const NormalFlow& flow, const Camera& source, int wid
       if (!project_tile(mvp,c,.80f+lift,x,y)) continue;
       if (tile.template_index >= base_template_count) {
         const auto pose = decoration_pose(tile,tile.landmark_id());
-        const float top = decorations_.tiles.at(pose.key).bounds.top;
+        const float top = decorations_.tiles[0].at(pose.key).bounds.top;
         float roof_x, roof_y;
         if (project_tile(mvp,c,top+lift+.10f,roof_x,roof_y))
           y = std::max(y,roof_y);
