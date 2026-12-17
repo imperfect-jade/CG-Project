@@ -36,7 +36,6 @@ MenuPose composition(MenuLayer layer, int item) {
     case MenuLayer::Door: return door[item];
     case MenuLayer::Roof: return roof[item];
     case MenuLayer::Seed: return {{{.021f,.123f,.153f},.12f,.310f},.07f,-2.76f,-.45f,.48f,.030f};
-    case MenuLayer::Replace: return {{{.018f,.122f,.148f},.17f,.350f},.12f,-2.56f,-.45f,.48f,.030f};
     case MenuLayer::Music: return {{{-.066f,.388f,-.047f},-1.21f,.386f},-.10f,-3.46f,-.46f,.48f,.025f};
     case MenuLayer::Materials: return {{{-.072f,.379f,-.051f},-1.09f,.416f},-.06f,-3.24f,-.44f,.46f,.040f};
     case MenuLayer::Controls: return {{{-.076f,.387f,-.046f},-1.01f,.400f},-.08f,-3.09f,-.46f,.49f,.020f};

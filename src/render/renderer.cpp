@@ -740,7 +740,7 @@ void hang_signs(TerrainMesh& mesh, const std::vector<unsigned char>& font,
   const bool lawn=layer==MenuLayer::Lawn;
   const bool roof=layer==MenuLayer::Roof;
   const bool paused=layer==MenuLayer::Pause;
-  const bool seed=layer==MenuLayer::Seed, warning=layer==MenuLayer::Replace;
+  const bool seed=layer==MenuLayer::Seed;
   const auto& pose=scene.pose();
   // Blend the projected mount with the safe reading area during an orbit.
   const float x=roof?-.073f:-.048f, y=roof?.429f:.186f, z=roof?-.045f:.183f;
@@ -749,7 +749,7 @@ void hang_signs(TerrainMesh& mesh, const std::vector<unsigned char>& font,
   const float cx=paused ? base : std::clamp((mvp[0]*x+mvp[4]*y+mvp[8]*z+mvp[12])/w,base-.015f,base+.015f);
   const float top=paused ? pose.height : std::clamp((mvp[1]*x+mvp[5]*y+mvp[9]*z+mvp[13])/w,pose.height-.02f,pose.height+.02f);
   const Color brass{.99f,.73f,.29f}, wood{.38f,.23f,.14f}, gold{1,.86f,.51f};
-  const int count=roof||paused?3:lawn||seed||warning?2:flow.entry_count();
+  const int count=roof||paused?3:lawn||seed?2:flow.entry_count();
   auto pin=[&](float u,float v,float size) {
     rounded_panel(mesh,u-size/aspect,v-size,2*size/aspect,2*size,size,aspect,wood);
     rounded_panel(mesh,u-.71f*size/aspect,v-.57f*size,1.42f*size/aspect,1.42f*size,size,aspect,brass);
@@ -760,7 +760,7 @@ void hang_signs(TerrainMesh& mesh, const std::vector<unsigned char>& font,
                           width>.004f?wood:gold);
     }
   };
-  const float spacing=seed||warning?.322f:.285f;
+  const float spacing=seed?.322f:.285f;
   const auto row_y=[&](int i) { return top-.29f-spacing*i+.055f*(1-scene.reveal(i)); };
   const float swing=paused ? 0.f : .02f*scene.swing();
   for (float edge : {-1.f,1.f}) {
@@ -774,17 +774,17 @@ void hang_signs(TerrainMesh& mesh, const std::vector<unsigned char>& font,
   for (int i=0;i<count;++i) {
     const int index=layer==MenuLayer::Door?i+4-count:i;
     const float show=scene.reveal(i);
-    const bool active=seed||warning ? i==1 : item==index;
+    const bool active=seed ? i==1 : item==index;
     // In pause only the ink, backing and leaf change with selection.
-    const float lift=paused ? 0.f : seed||warning ? (i==1?1.f:0.f) : scene.focus(index);
-    const float half=paused?.35f:seed||warning?.42f:.325f+.020f*lift;
+    const float lift=paused ? 0.f : seed ? (i==1?1.f:0.f) : scene.focus(index);
+    const float half=paused?.35f:seed?.42f:.325f+.020f*lift;
     const float angle=(i%2?.018f:-.018f)+lift*.030f+swing-.045f*(1-show);
     const float c=std::cos(angle),s=std::sin(angle);
     const float u=cx+.024f*lift+pose.lean*i/(count-1)-.035f*(1-show);
     const float v=row_y(i);
     const float scale=.92f+.08f*show;
     const auto start=mesh.vertices.size();
-    const Color face=active?(warning?Color{.56f,.24f,.14f}:pine):parchment;
+    const Color face=active?pine:parchment;
     const Color print=active?parchment:ink;
     rounded_panel(mesh,-half+.008f,-.131f,2*half,.210f,.038f,aspect,wood);
     rounded_panel(mesh,-half,-.119f,2*half,.215f,.034f,aspect,active?brass:Color{.83f,.62f,.39f});
@@ -799,12 +799,11 @@ void hang_signs(TerrainMesh& mesh, const std::vector<unsigned char>& font,
     } else {
       std::u32string_view label;
       if (seed) label=U"输入种子";
-      else if (warning) label=i==0?U"将覆盖当前对局":U"确认开始新局";
       else if (paused) label=i==0?U"继续游戏":i==1?U"保存对局":U"返回主菜单";
       else if (lawn) label=i==0?U"新建世界":U"我的世界";
       else if (roof) label=settings[i];
       else label=options[i+4-count];
-      sign_text(mesh,font,label,0,.005f,warning?.0052f:.0055f+lift*.0006f,aspect,print);
+      sign_text(mesh,font,label,0,.005f,.0055f+lift*.0006f,aspect,print);
       pin(-half+.044f,.013f,.014f);
       pin(half-.044f,.013f,.014f);
       if (active) {
@@ -824,7 +823,7 @@ void hang_signs(TerrainMesh& mesh, const std::vector<unsigned char>& font,
   }
   // Compact keyboard/controller legend at the edge of the scene.
   const float left=-.93f;
-  const float width=seed?1.43f:warning?.74f:1.08f;
+  const float width=seed?1.43f:1.08f;
   rounded_panel(mesh,left,-.925f,width,.125f,.038f,aspect,pine);
 #ifdef _WIN32
   const char* accept="ENTER", *back="ESC";
@@ -832,11 +831,9 @@ void hang_signs(TerrainMesh& mesh, const std::vector<unsigned char>& font,
   const char* accept="A", *back="B";
 #endif
   float pos=left+.04f;
-  if (!warning) {
-    sign_text(mesh,font,seed?U"左右选位  上下调数":U"上下选择",
+  sign_text(mesh,font,seed?U"左右选位  上下调数":U"上下选择",
               pos+(seed?.298f:.135f),-.862f,.0036f,aspect,parchment);
-    pos+=seed?.68f:.35f;
-  }
+  pos+=seed?.68f:.35f;
   append_text(mesh,accept,pos,-.886f,.0063f,gold);
   sign_text(mesh,font,U"确认",pos+.265f,-.862f,.0036f,aspect,parchment);
   append_text(mesh,back,pos+.39f,-.886f,.0063f,gold);
@@ -935,6 +932,54 @@ void Renderer::draw_collection(int selected, const NormalFlow& flow, int width, 
   gl_.viewport(0,0,width,height);
 }
 
+void Renderer::draw_save_prompt(const NormalFlow& flow,int width,int height) {
+  if (width<=0 || height<=0) return;
+  const float aspect=float(width)/height;
+  gl_.viewport(0,0,width,height);
+  gl_.use_program(terrain_program_);
+  gl_.disable(GL_DEPTH_TEST);
+  const Matrix identity={1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1};
+  gl_.uniform_matrix(terrain_mvp_,1,GL_FALSE,identity.data());
+  gl_.uniform3(terrain_offset_,0,0,0);
+  gl_.uniform3(terrain_tint_,1,1,1);
+  gl_.uniform1(terrain_scale_,1);
+  gl_.uniform1(terrain_rotation_,0);
+  gl_.uniform1(terrain_unlit_,1);
+  gl_.uniform1(terrain_opacity_,1);
+  TerrainMesh panel;
+  rounded_panel(panel,-1,-1,2,2,0,aspect,pine);
+  gl_.enable(GL_BLEND);
+  gl_.blend_func(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA);
+  gl_.uniform1(terrain_opacity_,.72f);
+  upload(hud_gpu_,panel);
+  draw_mesh(hud_gpu_,false);
+  gl_.disable(GL_BLEND);
+  gl_.uniform1(terrain_opacity_,1);
+  panel={};
+  rounded_panel(panel,-.625f,-.639f,1.25f,1.265f,.07f,aspect,pine);
+  rounded_panel(panel,-.61f,-.60f,1.22f,1.21f,.06f,aspect,parchment);
+  using P=NormalFlow::Prompt;
+  const auto action=flow.prompt();
+  auto label=[&](std::u32string_view text,float y,float px,Color color) {
+    sign_text(panel,title_glyphs_,text,0,y,px,aspect,color);
+  };
+  label(action==P::Menu?U"返回主菜单前保存？":action==P::Quit?U"退出游戏前保存？":
+        action==P::New?U"新开局前保存？":U"读档前保存？",.448f,.0056f,pine);
+  label(!flow.message().empty()?flow.message():action==P::Menu?U"本次运行仍可继续当前对局":
+        U"不保存将丢失当前未存进度",.266f,.00395f,{.55f,.26f,.12f});
+  const bool exit=action==P::Menu || action==P::Quit;
+  const char32_t* choices[]={exit?U"保存并退出":U"保存并切换",exit?U"不保存退出":U"不保存切换",U"取消"};
+  for (int i=0;i<3;++i) {
+    const float y=.052f-i*.224f;
+    const bool selected=i==flow.choice();
+    if (selected) rounded_panel(panel,-.42f,y-.094f,.84f,.19f,.04f,aspect,pine);
+    label(choices[i],y+.009f,.00495f,selected?parchment:ink);
+  }
+  upload(hud_gpu_,panel);
+  draw_mesh(hud_gpu_,false);
+  gl_.enable(GL_DEPTH_TEST);
+}
+
 void Renderer::draw_menu(const AppState& state, const NormalFlow& flow, int width, int height,
                          float seconds, const BoardEntrance& entrance, const Music& music) {
   const int selection=state.selection;
@@ -943,7 +988,6 @@ void Renderer::draw_menu(const AppState& state, const NormalFlow& flow, int widt
   switch (state.screen) {
     case Screen::Normal:
       if (flow.page()==NormalPage::SeedEntry) { layer=MenuLayer::Seed; item=flow.seed_digit_index(); }
-      else if (flow.page()==NormalPage::ConfirmNew) layer=MenuLayer::Replace;
       else { layer=MenuLayer::Door; item=flow.page()==NormalPage::Saves ? 3 : flow.entry_selection()+4-flow.entry_count(); }
       break;
     case Screen::Creative:
@@ -1040,9 +1084,9 @@ void Renderer::draw_menu(const AppState& state, const NormalFlow& flow, int widt
       append_text(panel,std::to_string(s.turns),.46f,y-.019f,.0064f,color);
       label(s.finished?U"回顾":U"继续",.738f,y+.006f,.0039f,color);
     }
-    const bool asking=flow.prompt()!=NormalFlow::Prompt::None;
+    const bool asking=flow.prompt()==NormalFlow::Prompt::Delete;
     auto note=flow.message();
-    if (asking) note=flow.prompt()==NormalFlow::Prompt::Delete?U"确认永久删除所选存档？":U"读取将替换当前对局，未保存进度会丢失";
+    if (asking) note=U"确认永久删除所选存档？";
     if (!note.empty()) label(note,0,-.602f,.00375f,{.61f,.20f,.10f});
     rounded_panel(panel,-.91f,-.925f,1.82f,.14f,.045f,aspect,pine);
 #ifdef _WIN32

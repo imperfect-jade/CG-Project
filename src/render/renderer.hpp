@@ -21,6 +21,7 @@ class Renderer {
   void draw(const AppState& state, const NormalFlow& flow, const Camera& camera,
             int width, int height, float award_time, const Music& music, float seconds,
             const BoardEntrance& entrance);
+  void draw_save_prompt(const NormalFlow&,int width,int height);
   void shutdown();
   void enter_materials() { selected_pack_ = active_pack_; }
   void move_material(int step);

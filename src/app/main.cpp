@@ -168,8 +168,6 @@ int main(int argc, char** argv) {
       flow.confirm_save();
     } else if (flow.page() == NormalPage::SeedEntry) {
       flow.seed_confirm();
-    } else if (flow.page() == NormalPage::ConfirmNew) {
-      flow.confirm_new();
     } else if (flow.page() == NormalPage::Playing) {
       place();
     }
@@ -239,7 +237,6 @@ int main(int argc, char** argv) {
       case NormalPage::Saves: if (vertical) flow.select_save(-vertical); break;
       case NormalPage::Review: break;
       case NormalPage::Paused: if (vertical) flow.pause_move(vertical > 0 ? -1 : 1); break;
-      case NormalPage::ConfirmNew: break;
       case NormalPage::Playing:
       case NormalPage::Finished: break;
     }
@@ -264,7 +261,30 @@ int main(int argc, char** argv) {
     SDL_Event event;
     while (SDL_PollEvent(&event)) {
       if (event.type == SDL_KEYDOWN || event.type == SDL_CONTROLLERBUTTONDOWN) tour = false;
-      if (event.type == SDL_QUIT) state.screen = Screen::Quit;
+      if (event.type==SDL_QUIT) {
+        if (flow.request_quit(camera)) state.screen=Screen::Quit;
+        else entrance={};
+        break;
+      }
+      if (flow.asking()) {
+        const auto key=event.type==SDL_KEYDOWN && !event.key.repeat ? event.key.keysym.sym : SDLK_UNKNOWN;
+        const int button=event.type==SDL_CONTROLLERBUTTONDOWN ? event.cbutton.button : -1;
+        if (key==SDLK_ESCAPE || button==(trimui_buttons?SDL_CONTROLLER_BUTTON_A:SDL_CONTROLLER_BUTTON_B))
+          flow.cancel();
+        else if (key==SDLK_UP || button==SDL_CONTROLLER_BUTTON_DPAD_UP) flow.move_choice(-1);
+        else if (key==SDLK_DOWN || button==SDL_CONTROLLER_BUTTON_DPAD_DOWN) flow.move_choice(1);
+        else if (key==SDLK_RETURN || key==SDLK_SPACE ||
+                 button==(trimui_buttons?SDL_CONTROLLER_BUTTON_B:SDL_CONTROLLER_BUTTON_A)) {
+          const auto action=flow.resolve();
+          if (action==NormalFlow::Prompt::Quit) state.screen=Screen::Quit;
+          if (action==NormalFlow::Prompt::Menu) state.screen=Screen::Menu;
+          if ((action==NormalFlow::Prompt::New || action==NormalFlow::Prompt::Load) && flow.viewing()) {
+            camera=flow.camera(); award_time=0; entrance.time=0;
+          }
+        }
+        if (state.screen==Screen::Quit) break;
+        continue;
+      }
       if (in_flight || entrance.active()) {
         if (event.type==SDL_KEYDOWN && !event.key.repeat &&
             (event.key.keysym.sym==SDLK_RETURN || event.key.keysym.sym==SDLK_SPACE ||
@@ -356,6 +376,10 @@ int main(int argc, char** argv) {
           }
         }
       }
+      if (state.screen==Screen::Quit) {
+        if (!flow.request_quit(camera)) state.screen=Screen::Menu;
+        break;
+      }
     }
     if (state.screen == Screen::Quit) break;
     if (state.screen==Screen::Editor && state.editor.fit_requested) {
@@ -386,7 +410,7 @@ int main(int argc, char** argv) {
     entrance.advance(seconds);
     award_time = std::fmax(0.0f, award_time - seconds);
     const bool editing = state.screen == Screen::Editor && state.editor.can_move_cursor();
-    if (editing || (!entrance.active() && state.screen == Screen::Normal && flow.viewing())) {
+    if (!flow.asking() && (editing || (!entrance.active() && state.screen == Screen::Normal && flow.viewing()))) {
       if (!editing && flow.page()==NormalPage::Playing) flow.advance_notice(seconds);
       const Uint8* keys = SDL_GetKeyboardState(nullptr);
       auto held = [&](SDL_Scancode key, SDL_GameControllerButton button) {
@@ -434,6 +458,7 @@ int main(int argc, char** argv) {
     int width, height;
     SDL_GL_GetDrawableSize(window, &width, &height);
     renderer.draw(state, flow, camera, width, height, award_time, music, seconds, entrance);
+    if (flow.asking()) renderer.draw_save_prompt(flow,width,height);
     if (smoke && get_error && get_error() != GL_NO_ERROR) {
       std::cerr << "GLES draw error\n"; result = 1; state.screen = Screen::Quit;
     }
@@ -450,7 +475,7 @@ int main(int argc, char** argv) {
       if (frames >= 7 && frames <= 10) place();
       if (frames == 12) back();
       if (frames == 13) { flow.pause_move(2); confirm(); }
-      if (frames == 14) { direction_key(1,0); confirm(); }
+      if (frames == 14) { flow.move_choice(1); flow.resolve(); state.screen=Screen::Menu; direction_key(1,0); confirm(); }
       if (frames == 15) confirm();
       if (frames == 16) library();
       if (frames == 17) { rotate(-1); rotate(-1); rotate(-1); }

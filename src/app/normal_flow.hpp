@@ -9,7 +9,7 @@
 #include <optional>
 #include <string>
 
-enum class NormalPage { Entry, SeedEntry, ConfirmNew, Playing, Paused, Finished, Saves, Review };
+enum class NormalPage { Entry, SeedEntry, Playing, Paused, Finished, Saves, Review };
 
 class NormalFlow {
  public:
@@ -22,7 +22,7 @@ class NormalFlow {
   void enter();
   NormalPage page() const { return page_; }
   bool choosing_game() const {
-    return page_==NormalPage::Saves || page_==NormalPage::Entry || page_==NormalPage::SeedEntry || page_==NormalPage::ConfirmNew;
+    return page_==NormalPage::Saves || page_==NormalPage::Entry || page_==NormalPage::SeedEntry;
   }
   bool can_continue() const;
   int entry_count() const { return can_continue() ? 4 : 3; }
@@ -30,7 +30,13 @@ class NormalFlow {
   int selected() const { return selected_; }
   const Camera& camera() const { return review_ ? review_camera_ : camera_; }
   bool viewing() const { return page_==NormalPage::Playing || page_==NormalPage::Review; }
-  enum class Prompt { None, Load, Delete };
+  enum class Prompt { None, Delete, Load, New, Menu, Quit };
+  bool asking() const { return prompt_!=Prompt::None && prompt_!=Prompt::Delete; }
+  bool request_quit(const Camera& camera);
+  int choice() const { return choice_; }
+  void move_choice(int step) { choice_=(choice_+step+3)%3; }
+  void cancel() { prompt_=Prompt::None; message_={}; }
+  Prompt resolve();
   Prompt prompt() const { return prompt_; }
   std::u32string_view message() const { return message_; }
   void select_save(int step);
@@ -49,7 +55,6 @@ class NormalFlow {
   void seed_move_digit(int steps);
   void seed_change_digit(int steps);
   void seed_confirm();
-  void confirm_new();
   void pause_move(int steps);
   bool pause_confirm();
   void back(const Camera& camera={});
@@ -79,5 +84,13 @@ class NormalFlow {
   std::array<int, 8> seed_digits_{};
   int seed_digit_index_ = 0;
   std::uint32_t pending_seed_ = 0;
-  bool pending_from_seed_ = false;
+  void confirm_new();
+  bool ask(Prompt);
+  void capture_view(const Camera&);
+  void mark_saved();
+  bool dirty_=false;
+  Camera saved_camera_;
+  HexCoord saved_cursor_;
+  int saved_rotation_=0, choice_=0;
+  bool saved_highlight_=false;
 };

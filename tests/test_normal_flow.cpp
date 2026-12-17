@@ -17,7 +17,9 @@ int main() {
   assert(flow.page() == NormalPage::Paused);
   assert(!flow.choosing_game());
   flow.pause_move(2);
-  assert(flow.pause_confirm()); // Return to the outer main menu.
+  assert(!flow.pause_confirm() && flow.prompt()==NormalFlow::Prompt::Menu);
+  flow.move_choice(1);
+  assert(flow.resolve()==NormalFlow::Prompt::Menu);
   flow.enter();
   assert(flow.entry_count() == 4);
   flow.entry_confirm(99); // Continue does not replace the live session.
@@ -36,13 +38,14 @@ int main() {
   flow.seed_change_digit(1);
   assert(flow.seed_text() == "01000000");
   flow.seed_confirm();
-  assert(flow.page() == NormalPage::ConfirmNew);
+  assert(flow.prompt() == NormalFlow::Prompt::New);
   assert(flow.choosing_game());
   assert(flow.game()->seed() == 12345678);
   flow.back();
   assert(flow.page() == NormalPage::SeedEntry);
   flow.seed_confirm();
-  flow.confirm_new();
+  flow.move_choice(1);
+  flow.resolve();
   assert(flow.page() == NormalPage::Playing);
   assert(flow.game()->seed() == 1000000);
   assert(flow.game()->remaining() == 20);
@@ -52,15 +55,17 @@ int main() {
   flow.entry_confirm(0);
   assert(flow.page() == NormalPage::SeedEntry);
   flow.seed_confirm();
-  assert(flow.page() == NormalPage::ConfirmNew);
-  flow.confirm_new();
+  assert(flow.prompt() == NormalFlow::Prompt::New);
+  flow.move_choice(1);
+  flow.resolve();
   assert(flow.game()->seed() == 0);
 
   flow.enter();
   flow.entry_move(1);
   flow.entry_confirm(42);
-  assert(flow.page() == NormalPage::ConfirmNew && flow.game()->seed() == 0);
-  flow.confirm_new();
+  assert(flow.prompt() == NormalFlow::Prompt::New && flow.game()->seed() == 0);
+  flow.move_choice(1);
+  flow.resolve();
   assert(flow.game()->seed() == 42 && flow.game()->remaining() == 20);
 
   // In rule v5 this seed earns more tiles on the final placement in a straight line.

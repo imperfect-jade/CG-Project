@@ -10,7 +10,7 @@ struct MenuShot {
   float facing;
 };
 
-enum class MenuLayer { Main, Lawn, Door, Seed, Replace, Roof, Music, Materials, Controls, Pause };
+enum class MenuLayer { Main, Lawn, Door, Seed, Roof, Music, Materials, Controls, Pause };
 
 struct MenuPose {
   Camera camera;
