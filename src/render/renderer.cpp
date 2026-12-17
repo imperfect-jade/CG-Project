@@ -248,6 +248,7 @@ bool Renderer::init(const std::string& asset_dir, std::string& error) {
   LOAD(bind_texture, glBindTexture)
   LOAD(tex_image, glTexImage2D)
   LOAD(tex_parameter, glTexParameteri)
+  LOAD(generate_mipmap, glGenerateMipmap)
   LOAD(delete_textures, glDeleteTextures)
   LOAD(active_texture, glActiveTexture)
   LOAD(uniform1i, glUniform1i)
@@ -396,7 +397,11 @@ bool Renderer::activate_pack(int index, std::string& error) {
     gl_.bind_texture(GL_TEXTURE_2D,staged[i]);
     gl_.tex_image(GL_TEXTURE_2D,0,GL_RGBA,width,height,0,GL_RGBA,GL_UNSIGNED_BYTE,pixels);
     stbi_image_free(pixels);
-    gl_.tex_parameter(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    // Keep the backdrop and bank filters unchanged.
+    const bool surface=i<4;
+    if (surface) gl_.generate_mipmap(GL_TEXTURE_2D);
+    gl_.tex_parameter(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER,
+                      surface ? GL_LINEAR_MIPMAP_NEAREST : GL_LINEAR);
     gl_.tex_parameter(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
     gl_.tex_parameter(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, board ? GL_CLAMP_TO_EDGE : GL_REPEAT);
     gl_.tex_parameter(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, board ? GL_CLAMP_TO_EDGE : GL_REPEAT);
@@ -417,7 +422,7 @@ bool Renderer::activate_pack(int index, std::string& error) {
       gl_.buffer_data(GL_ARRAY_BUFFER,vertices.size()*sizeof(TerrainVertex),vertices.data(),GL_STATIC_DRAW);
       if (gl_.get_error()!=GL_NO_ERROR) throw std::runtime_error("Decoration upload failed");
       gpu.count = static_cast<GLsizei>(vertices.size());
-      for (const auto& vertex : vertices) gpu.top = std::max(gpu.top,vertex.position[1]);
+      gpu.bounds=decoration_bounds(vertices);
     };
     for (const auto& entry : meshes.tiles) stage(props.tiles[entry.first],entry.second);
     stage(props.village,meshes.village);
@@ -1511,7 +1516,7 @@ bool Renderer::capture_thumbnail(const CreativeMapData& map,CreativeThumbnail& t
     editor_extras_.insert(editor_extras_.end(),parts.begin(),parts.end());
   }
   upload_board(map.board);
-  draw_board(map.board,false);
+  draw_board(map.board,nullptr);
   Creative preview;
   preview.board=map.board;
   preview.objects=map.objects;
@@ -1809,7 +1814,7 @@ void Renderer::draw_editor(const AppState& state, const Camera& camera, int widt
                camera.target[2]+view[10]*camera.distance);
   gl_.uniform3(terrain_offset_,0,0,0);
   gl_.uniform1(terrain_unlit_,0);
-  draw_board(editor_preview_, false);
+  draw_board(editor_preview_, nullptr);
   draw_objects(e);
   if (e.photo_mode) return;
   gl_.uniform1(terrain_rotation_,0);
@@ -2001,7 +2006,6 @@ void Renderer::upload_model(PropBuffer& gpu, const std::vector<ModelVertex>& mod
                   vertices.data(), GL_STATIC_DRAW);
   if (gl_.get_error() != GL_NO_ERROR) throw std::runtime_error("Model upload failed");
   gpu.count = static_cast<GLsizei>(vertices.size());
-  for (const auto& vertex : vertices) gpu.top = std::max(gpu.top, vertex.position[1]);
 }
 
 void Renderer::shutdown() {
@@ -2199,13 +2203,20 @@ void Renderer::draw_objects(const Creative& e) {
   gl_.uniform1(specular_, 0);
 }
 
-void Renderer::draw_board(const std::vector<PlacedTile>& pieces, bool with_decorations) {
+void Renderer::draw_board(const std::vector<PlacedTile>& pieces, const Matrix* decoration_mvp) {
   if (stats_) stats_->group=FrameStats::Terrain;
   for (std::size_t i=0; i<board_batch_count_; ++i) draw_mesh(board_batches_[i], true);
   if (stats_) stats_->group=FrameStats::Props;
-  if (with_decorations) for (const auto& placed : pieces) {
-    gl_.uniform3(terrain_offset_,1.7320508f*(placed.coord.q+.5f*placed.coord.r),0,1.5f*placed.coord.r);
-    draw_decorations(placed.tile);
+  if (decoration_mvp) {
+    for (const auto& placed : pieces) {
+      const auto pose=decoration_pose(placed.tile,placed.tile.landmark_id());
+      const auto& props=decorations_.tiles.at(pose.key);
+      const float x=1.7320508f*(placed.coord.q+.5f*placed.coord.r), z=1.5f*placed.coord.r;
+      if (!props.bounds.intersects(*decoration_mvp,x,z)) continue;
+      gl_.uniform3(terrain_offset_,x,0,z);
+      gl_.uniform1(terrain_rotation_,pose.rotation*1.04719755f);
+      draw_props(props);
+    }
   }
   for (const auto& shore : shores_) {
     gl_.uniform3(terrain_offset_,1.7320508f*(shore.coord.q+.5f*shore.coord.r),0,1.5f*shore.coord.r);
@@ -2294,7 +2305,7 @@ void Renderer::draw_normal(const NormalFlow& flow, const Camera& source, int wid
   const int margin = std::max(6, height / 40);
   if (game) {
     prepare_tiles(*game, joined);
-    draw_board(game->board());
+    draw_board(game->board(), &mvp);
     if (entrance.rise() < .68f) return;
     TerrainMesh markers;
     if (settled && flow.page()!=NormalPage::Review && game->highlight_tasks()) {
@@ -2392,7 +2403,7 @@ void Renderer::draw_normal(const NormalFlow& flow, const Camera& source, int wid
       if (!project_tile(mvp,c,.80f+lift,x,y)) continue;
       if (tile.template_index >= base_template_count) {
         const auto pose = decoration_pose(tile,tile.landmark_id());
-        const float top = decorations_.tiles.at(pose.key).top;
+        const float top = decorations_.tiles.at(pose.key).bounds.top;
         float roof_x, roof_y;
         if (project_tile(mvp,c,top+lift+.10f,roof_x,roof_y))
           y = std::max(y,roof_y);

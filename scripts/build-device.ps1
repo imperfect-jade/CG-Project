@@ -4,7 +4,7 @@ $env:DOCKER_CONFIG = Join-Path $project '.docker-config'
 New-Item -ItemType Directory -Force $env:DOCKER_CONFIG | Out-Null
 docker build -f (Join-Path $PSScriptRoot 'Dockerfile.cross') -t hexhaven-cross:bullseye $project
 if ($LASTEXITCODE -ne 0) { throw 'Docker image build failed' }
-docker run --rm -v "${project}:/work" -w /work hexhaven-cross:bullseye cmake -S . -B build/device '-DCMAKE_TOOLCHAIN_FILE=cmake/toolchain-aarch64.cmake' '-DBUILD_TESTING=OFF'
+docker run --rm -v "${project}:/work" -w /work hexhaven-cross:bullseye cmake -S . -B build/device '-DCMAKE_TOOLCHAIN_FILE=cmake/toolchain-aarch64.cmake' '-DBUILD_TESTING=OFF' '-DCMAKE_BUILD_TYPE=Release'
 if ($LASTEXITCODE -ne 0) { throw 'ARM configure failed' }
 docker run --rm -v "${project}:/work" -w /work hexhaven-cross:bullseye cmake --build build/device --parallel 4
 if ($LASTEXITCODE -ne 0) { throw 'ARM build failed' }

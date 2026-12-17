@@ -2,9 +2,38 @@
 #include "game/river.hpp"
 #include "io/obj_model.hpp"
 #include "picojson.h"
+#include <algorithm>
 #include <cmath>
 #include <fstream>
 #include <stdexcept>
+
+DecorationBounds decoration_bounds(const std::vector<TerrainVertex>& vertices) {
+  DecorationBounds bounds;
+  float radius_squared=0;
+  for (const auto& vertex : vertices) {
+    const auto& p=vertex.position;
+    radius_squared=std::max(radius_squared,p[0]*p[0]+p[2]*p[2]);
+    bounds.bottom=std::min(bounds.bottom,p[1]);
+    bounds.top=std::max(bounds.top,p[1]);
+  }
+  bounds.radius=std::sqrt(radius_squared);
+  return bounds;
+}
+
+bool DecorationBounds::intersects(const std::array<float,16>& mvp, float x, float z) const {
+  // Clip planes are row W +/- each spatial row of the column-major matrix.
+  // Reject only if even the most positive box corner lies outside one plane.
+  for (int axis=0;axis<3;++axis) {
+    for (float sign : {-1.f,1.f}) {
+      auto coefficient=[&](int col) { return mvp[4*col+3]+sign*mvp[4*col+axis]; };
+      const float a=coefficient(0), b=coefficient(1), c=coefficient(2);
+      const float maximum=a*x+c*z+coefficient(3)+std::max(b*bottom,b*top)
+                          +radius*(std::abs(a)+std::abs(c));
+      if (maximum < -.001f) return false;
+    }
+  }
+  return true;
+}
 
 DecorationPose decoration_pose(const Tile& tile, const std::string& landmark) {
   if (!tile.is_river())

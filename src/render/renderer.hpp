@@ -81,6 +81,7 @@ class Renderer {
     decltype(&glBindTexture) bind_texture{};
     decltype(&glTexImage2D) tex_image{};
     decltype(&glTexParameteri) tex_parameter{};
+    decltype(&glGenerateMipmap) generate_mipmap{};
     decltype(&glDeleteTextures) delete_textures{};
     decltype(&glActiveTexture) active_texture{};
     decltype(&glUniform1i) uniform1i{};
@@ -105,7 +106,7 @@ class Renderer {
     std::array<GLsizei, terrain_groups> start{};
     std::array<GLsizei, terrain_groups> count{};
   };
-  struct PropBuffer { GLuint vertex = 0; GLsizei count = 0; float top = 0; };
+  struct PropBuffer { GLuint vertex = 0; GLsizei count = 0; DecorationBounds bounds; };
   struct PropBuffers {
     std::map<std::string,PropBuffer> tiles;
     std::map<std::string,PropBuffer> models;
@@ -126,7 +127,7 @@ class Renderer {
   void upload(GpuMesh& gpu, const TerrainMesh& mesh);
   void draw_mesh(const GpuMesh& mesh, bool textured);
   void upload_board(const std::vector<PlacedTile>& placed);
-  void draw_board(const std::vector<PlacedTile>& placed, bool with_decorations = true);
+  void draw_board(const std::vector<PlacedTile>& placed, const std::array<float,16>* decoration_mvp);
   std::vector<PlacedTile> editor_preview_;
   std::vector<SceneObject> editor_extras_;
   DecorationLayout layout_data_;

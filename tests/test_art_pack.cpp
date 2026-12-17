@@ -50,7 +50,36 @@ static void check_banks(const Tile& river, const DecorationPose& pose, const Dec
   }
 }
 
+static void check_decoration_bounds() {
+  TerrainVertex a{}, b{};
+  a.position[0]=.3f;
+  a.position[1]=-.2f;
+  a.position[2]=.4f;
+  b.position[1]=1.6f;
+  const auto bounds=decoration_bounds({a,b});
+  assert(std::abs(bounds.radius-.5f)<1e-6f);
+  std::array<float,16> clip={1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1};
+  for (float sign : {-1.f,1.f}) {
+    assert(bounds.intersects(clip,sign*1.5f,0));
+    assert(!bounds.intersects(clip,sign*1.51f,0));
+    assert(bounds.intersects(clip,0,sign*1.5f));
+    assert(!bounds.intersects(clip,0,sign*1.51f));
+  }
+  clip[13]=-2.5f;
+  assert(bounds.intersects(clip,0,0)); // Only the roof is visible.
+  clip[13]=-2.7f;
+  assert(!bounds.intersects(clip,0,0));
+  clip[13]=1.1f;
+  assert(bounds.intersects(clip,0,0));
+  clip[13]=1.3f;
+  assert(!bounds.intersects(clip,0,0));
+  clip[13]=0;
+  clip[15]=-1;
+  assert(!bounds.intersects(clip,0,0));
+}
+
 int main(int argc, char** argv) {
+  check_decoration_bounds();
   assert(argc == 2);
   namespace fs = std::filesystem;
   const fs::path packs = fs::u8path(argv[1]);

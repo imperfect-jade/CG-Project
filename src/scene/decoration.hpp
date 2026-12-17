@@ -1,7 +1,15 @@
 #pragma once
 #include "assets/art_pack.hpp"
 #include "terrain_mesh.hpp"
+#include <array>
 #include <map>
+
+// Local bounds valid for every rotation of a tile around its vertical axis.
+struct DecorationBounds {
+  float radius=0, bottom=0, top=0;
+  bool intersects(const std::array<float,16>& mvp, float x, float z) const;
+};
+DecorationBounds decoration_bounds(const std::vector<TerrainVertex>& vertices);
 
 struct DecorationPose {
   std::string key;
