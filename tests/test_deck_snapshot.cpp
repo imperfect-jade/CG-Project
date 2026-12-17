@@ -24,9 +24,10 @@ int main() {
       {{-1, 4}, mill},
   };
   SceneObject primitive;
+  primitive.id = 1;
   primitive.kind = ObjectKind::Primitive;
   primitive.resource = "primitive.cube";
-  e.add_scene_object(primitive);
+  e.objects.push_back(primitive);
   assert(e.objects.size() == 1);
 
   const auto snapshot = e.deck_snapshot();

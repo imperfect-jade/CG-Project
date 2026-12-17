@@ -1,4 +1,3 @@
-#include "app/app_state.hpp"
 #include "scene/primitive.hpp"
 
 #include <algorithm>
@@ -38,42 +37,4 @@ int main() {
   PrimitiveKind unknown{};
   assert(!primitive_from_resource("missing", unknown));
 
-  Creative e;
-  e.start({});
-  e.cursor = {};
-  const int first = e.add_primitive(PrimitiveKind::Cube);
-  assert(first > 0 && e.objects.size() == 1);
-  assert(e.selected() && e.selected()->kind == ObjectKind::Primitive);
-  assert(e.selected()->resource == "primitive.cube");
-  assert(e.selected()->user_added && !e.selected()->tile);
-  assert(e.cycle_selected_color(1));
-  assert(e.objects[0].color == object_color_presets[1]);
-  assert(e.set_selected_color(static_cast<int>(object_color_presets.size())));
-  assert(e.objects[0].color == object_color_presets[0]);
-  const float scale = e.objects[0].scale;
-  assert(e.scale_selected_object(1.5f));
-  assert(std::fabs(e.objects[0].scale - scale * 1.5f) < .0001f);
-  assert(e.rotate_selected_object(1));
-  assert(std::fabs(e.objects[0].rotation - object_yaw_step) < .0001f);
-  assert(e.move_selected_object(.5f, -.25f));
-  assert(!e.objects[0].tile);
-  const std::size_t before = e.objects.size();
-  assert(e.delete_selected_object());
-  assert(e.objects.size() == before - 1);
-  e.undo();
-  assert(e.objects.size() == before);
-
-  // A primitive on a tile binds to that tile by default.
-  e.cursor = {};
-  assert(e.place());
-  const int bound = e.add_primitive(PrimitiveKind::Frustum);
-  assert(bound > 0);
-  assert(e.selected() && e.selected()->tile && *e.selected()->tile == HexCoord{});
-  e.cursor = {2, 0};
-  const int independent = e.add_primitive(PrimitiveKind::Cone);
-  assert(independent > bound);
-  assert(e.selected() && !e.selected()->tile);
-  const auto center = tile_center({2, 0});
-  assert(std::fabs(e.selected()->position[0] - center[0]) < .0001f);
-  assert(std::fabs(e.selected()->position[2] - center[2]) < .0001f);
 }

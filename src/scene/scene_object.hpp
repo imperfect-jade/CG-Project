@@ -34,13 +34,10 @@ struct ObjectTransform {
 };
 
 constexpr float hex_world_spacing = 1.7320508f;
-constexpr float object_yaw_step = 1.04719755f; // 60 degrees, matching tile turns.
 inline constexpr std::array<std::string_view, 5> object_texture_slots{"", "G", "F", "W", "V"};
 
 std::array<float, 2> rotate_ground(float x, float z, float radians);
 std::array<float, 3> tile_center(HexCoord coord);
 ObjectTransform object_transform(const SceneObject& object, const std::vector<PlacedTile>& board);
-void unbind_object(SceneObject& object, const std::vector<PlacedTile>& board);
-void bind_object(SceneObject& object, HexCoord coord, const std::vector<PlacedTile>& board);
 std::vector<SceneObject> default_scene_objects(const Tile& tile, HexCoord coord,
                                                const DecorationLayout& layout, bool fixed_parts = false);

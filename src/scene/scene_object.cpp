@@ -33,28 +33,6 @@ ObjectTransform object_transform(const SceneObject& object, const std::vector<Pl
   return result;
 }
 
-void unbind_object(SceneObject& object, const std::vector<PlacedTile>& board) {
-  if (!object.tile) return;
-  const auto world = object_transform(object, board);
-  object.position = world.position;
-  object.rotation = world.rotation;
-  object.tile.reset();
-  object.edited = true;
-}
-
-void bind_object(SceneObject& object, HexCoord coord, const std::vector<PlacedTile>& board) {
-  const auto* placed = find_tile(board, coord);
-  if (!placed) return;
-  const auto world = object_transform(object, board);
-  const float angle = placed->tile.rotation * kPi / 3.f;
-  const auto center = tile_center(placed->coord);
-  const auto local = rotate_ground(world.position[0] - center[0], world.position[2] - center[2], -angle);
-  object.position = {local[0], world.position[1] - center[1], local[1]};
-  object.rotation = world.rotation - angle;
-  object.tile = coord;
-  object.edited = true;
-}
-
 std::vector<SceneObject> default_scene_objects(const Tile& tile, HexCoord coord,
                                                const DecorationLayout& layout, bool fixed_parts) {
   const auto pose = decoration_pose(tile, tile.landmark_id());

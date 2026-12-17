@@ -156,7 +156,7 @@ int main(int argc, char** argv) {
       const Screen before = state.screen;
       const auto previous=state.editor.cursor;
       const bool assigning=before==Screen::Editor &&
-          (state.editor.panel==BuildPanel::Assign || state.editor.panel==BuildPanel::ObjectAssign);
+          state.editor.panel==BuildPanel::Assign;
       state.apply(Action::Confirm,flow.profile(),&camera);
       if (before==Screen::Editor && state.screen==Screen::Editor && !(previous==state.editor.cursor))
         center_editor();
@@ -198,11 +198,7 @@ int main(int argc, char** argv) {
     else if (state.screen==Screen::Normal && flow.page()==NormalPage::Playing) flow.game()->rotate(step);
   };
   auto library = [&] {
-    if (state.screen==Screen::Editor) {
-      if (state.editor.edit_mode==EditMode::Object || state.editor.object_browsing())
-        state.editor.open_object_library();
-      else state.editor.open_library();
-    }
+    if (state.screen==Screen::Editor) state.editor.open_library();
     else if (state.screen==Screen::Worlds) state.request_world_manage();
     else if (state.screen==Screen::Normal) flow.request_delete();
   };
@@ -394,25 +390,8 @@ int main(int argc, char** argv) {
               state.editor.toggle_photo();
             break;
           case SDLK_1: case SDLK_2: case SDLK_3: case SDLK_4: case SDLK_5: case SDLK_6: case SDLK_7:
-            if (state.screen==Screen::Editor && state.editor.panel==BuildPanel::Map) {
-              const int index=event.key.keysym.sym-SDLK_1;
-              if (state.editor.edit_mode==EditMode::Object) state.editor.select_object_slot(index);
-              else state.editor.select_slot(index);
-            }
-            break;
-          case SDLK_m:
-            if (state.screen==Screen::Editor) state.editor.toggle_mode();
-            break;
-          case SDLK_o:
-            if (state.screen==Screen::Editor) state.editor.open_object_tools();
-            break;
-          case SDLK_h:
-            if (state.screen==Screen::Editor) state.editor.open_lighting();
-            break;
-          case SDLK_c:
-            if (state.screen==Screen::Editor && state.editor.panel==BuildPanel::Map &&
-                state.editor.edit_mode==EditMode::Object)
-              state.editor.cycle_object(1);
+            if (state.screen==Screen::Editor && state.editor.panel==BuildPanel::Map)
+              state.editor.select_slot(event.key.keysym.sym-SDLK_1);
             break;
           case SDLK_F12:
             if (state.screen==Screen::Editor) state.editor.screenshot_requested=true;
@@ -429,20 +408,15 @@ int main(int argc, char** argv) {
         if (event.caxis.value<8000) trigger_down[side]=false;
         if (!trigger_down[side] && event.caxis.value>16000) {
           trigger_down[side]=true;
-          if (state.screen==Screen::Editor && state.editor.panel==BuildPanel::Map) {
-            if (state.editor.edit_mode==EditMode::Object)
-              state.editor.select_object_slot((state.editor.object_slot+(side?1:6))%7);
-            else state.editor.select_slot((state.editor.slot+(side?1:6))%7);
-          }
+          if (state.screen==Screen::Editor && state.editor.panel==BuildPanel::Map)
+            state.editor.select_slot((state.editor.slot+(side?1:6))%7);
         }
       }
       if (event.type == SDL_CONTROLLERBUTTONDOWN) {
         const auto button = static_cast<SDL_GameControllerButton>(event.cbutton.button);
         const bool physical_a = button == (trimui_buttons ? SDL_CONTROLLER_BUTTON_B : SDL_CONTROLLER_BUTTON_A);
         const bool physical_b = button == (trimui_buttons ? SDL_CONTROLLER_BUTTON_A : SDL_CONTROLLER_BUTTON_B);
-        if (button==SDL_CONTROLLER_BUTTON_START && state.screen==Screen::Editor &&
-            state.editor.panel==BuildPanel::Map) state.editor.toggle_mode();
-        else if (physical_a) confirm();
+        if (physical_a) confirm();
         else if (physical_b || button == SDL_CONTROLLER_BUTTON_BACK || button == SDL_CONTROLLER_BUTTON_START) back();
         else if (button == (trimui_buttons ? SDL_CONTROLLER_BUTTON_Y : SDL_CONTROLLER_BUTTON_X)) library();
         else if (button == (trimui_buttons ? SDL_CONTROLLER_BUTTON_X : SDL_CONTROLLER_BUTTON_Y)) {
@@ -470,11 +444,6 @@ int main(int argc, char** argv) {
       }
     }
     if (state.screen == Screen::Quit) break;
-    if (state.screen==Screen::Editor && state.editor.fit_requested) {
-      camera.fit(state.editor.board);
-      state.editor.fit_requested=false;
-      camera_holds={};
-    }
     const Uint32 tick = SDL_GetTicks();
     const float seconds = std::fmin((tick - last_tick) * 0.001f, 0.05f);
     last_tick = tick;
@@ -664,18 +633,12 @@ int main(int argc, char** argv) {
       if (frames == 28) { toggle_overlay(); direction_key(0,-1); direction_key(0,-1); confirm(); }
       if (frames == 29) state.editor.undo();
       if (frames == 30) state.editor.redo();
-      // Object library, tool panel, lighting panel, screenshot and OBJ export.
-      if (frames == 31) state.editor.open_object_library();
-      if (frames == 32) { confirm(); confirm(); }
-      if (frames == 33) state.editor.open_object_tools();
-      if (frames == 34) state.editor.back();
-      if (frames == 35) state.editor.open_lighting();
-      if (frames == 36) state.editor.back();
-      if (frames == 37) {
+      // Screenshot and OBJ export remain available from the tool menu.
+      if (frames == 31) {
         state.editor.screenshot_requested = true;
         state.editor.export_requested = true;
       }
-      if (frames == 38) {
+      if (frames == 32) {
         if (!std::filesystem::exists(export_folder/"scene-01.obj") ||
             !std::filesystem::exists(export_folder/"scene-01.mtl") ||
             !std::filesystem::exists(screenshot_folder/"screenshot-01.png")) {
@@ -684,8 +647,8 @@ int main(int argc, char** argv) {
         }
         back();
       }
-      if (frames == 39) confirm(); // Save and exit.
-      if (frames == 40) {
+      if (frames == 33) confirm(); // Save and exit.
+      if (frames == 34) {
         CreativeThumbnail thumbnail;
         if (state.screen!=Screen::Creative || state.worlds.size()!=1 ||
             !CreativeMapStore::read_thumbnail(creative_thumbnail_path(state.worlds.front().path),thumbnail)) {
@@ -694,7 +657,7 @@ int main(int argc, char** argv) {
         }
         confirm(); // Continue from disk.
       }
-      if (frames == 41) {
+      if (frames == 35) {
         if (state.screen!=Screen::Editor || state.editor.board.empty() ||
             state.worlds.empty() || state.editor.board.size()!=state.worlds.front().tiles) {
           std::cerr << "Creative reload failed\n";
@@ -702,13 +665,13 @@ int main(int argc, char** argv) {
         }
         back();
       }
-      if (frames == 42) { state.move_creative_selection(-1); confirm(); }
-      if (frames == 43) {
+      if (frames == 36) { state.move_creative_selection(-1); confirm(); }
+      if (frames == 37) {
         state.screen=Screen::Settings;
         state.settings_selection=3;
       }
-      if (frames == 44) confirm();
-      if (frames == 45) {
+      if (frames == 38) confirm();
+      if (frames == 39) {
         if (perf.active || perf.failed || state.developer_mode) result=1;
         state.screen=Screen::Quit;
       }

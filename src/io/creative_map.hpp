@@ -26,7 +26,6 @@ struct CreativeMapEntry {
   std::filesystem::file_time_type time{};
   int number = 0;
   int tiles = 0;
-  int objects = 0;
   std::u32string_view error;
 };
 

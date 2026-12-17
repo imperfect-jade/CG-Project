@@ -179,7 +179,6 @@ std::vector<CreativeMapEntry> CreativeMapStore::list(const fs::path& folder, std
     } else {
       entry.number = data.number;
       entry.tiles = static_cast<int>(data.board.size());
-      entry.objects = static_cast<int>(data.objects.size());
     }
     entries.push_back(std::move(entry));
   }

@@ -135,9 +135,6 @@ class Renderer {
   DecorationLayout layout_data_;
   std::map<std::string, std::vector<ModelVertex>> models_;
   void draw_library(const Creative& editor,int width,int height);
-  void draw_object_library(const Creative& editor,int width,int height);
-  void draw_object_tools(TerrainMesh& panel,const Creative& editor,float aspect);
-  void draw_lighting(TerrainMesh& panel,const Creative& editor,float aspect);
   struct CachedThumbnail { GLuint texture=0; std::filesystem::file_time_type time{}; };
   std::map<std::string,CachedThumbnail> world_thumbnails_;
   GLuint world_thumbnail_texture(const CreativeMapEntry&);
