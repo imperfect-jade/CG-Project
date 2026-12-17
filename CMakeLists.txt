@@ -16,7 +16,7 @@ else()
   set(SDL_TARGET PkgConfig::SDL2)
 endif()
 
-add_library(hexhaven_core src/assets/art_pack.cpp src/io/obj_model.cpp src/io/player_profile.cpp
+add_library(hexhaven_core src/assets/art_pack.cpp src/io/obj_model.cpp src/io/player_profile.cpp src/io/normal_save.cpp
   src/scene/decoration.cpp src/scene/hex_mesh.cpp src/scene/terrain_mesh.cpp src/scene/scene_object.cpp src/scene/primitive.cpp
   src/scene/river_mesh.cpp src/scene/camera.cpp
   src/game/landmarks.cpp src/game/rules.cpp src/game/river.cpp src/game/session.cpp src/game/deck_snapshot.cpp
@@ -82,6 +82,12 @@ if(BUILD_TESTING)
     copy_mingw_runtime(test_session)
   endif()
   add_test(NAME session COMMAND test_session)
+  add_executable(test_normal_save tests/test_normal_save.cpp)
+  target_link_libraries(test_normal_save PRIVATE hexhaven_core)
+  if(WIN32)
+    copy_mingw_runtime(test_normal_save)
+  endif()
+  add_test(NAME normal_save COMMAND test_normal_save)
   add_executable(test_normal_flow tests/test_normal_flow.cpp)
   target_link_libraries(test_normal_flow PRIVATE hexhaven_core)
   if(MINGW)

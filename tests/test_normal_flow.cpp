@@ -6,7 +6,7 @@ int main() {
   NormalFlow flow;
   flow.enter();
   assert(flow.choosing_game());
-  assert(flow.page() == NormalPage::Entry && flow.entry_count() == 2);
+  assert(flow.page() == NormalPage::Entry && flow.entry_count() == 3);
   flow.entry_confirm(12345678);
   assert(!flow.choosing_game());
   assert(flow.page() == NormalPage::Playing);
@@ -16,15 +16,15 @@ int main() {
   flow.back();
   assert(flow.page() == NormalPage::Paused);
   assert(!flow.choosing_game());
-  flow.pause_move(1);
+  flow.pause_move(2);
   assert(flow.pause_confirm()); // Return to the outer main menu.
   flow.enter();
-  assert(flow.entry_count() == 3);
+  assert(flow.entry_count() == 4);
   flow.entry_confirm(99); // Continue does not replace the live session.
   assert(flow.page() == NormalPage::Playing && flow.game()->remaining() >= 19);
 
   flow.enter();
-  flow.entry_move(-1); // Wrap from Continue to Seed Entry.
+  flow.entry_move(2); // From Continue to Seed Entry.
   flow.entry_confirm(99);
   assert(flow.page() == NormalPage::SeedEntry);
   assert(flow.choosing_game());
@@ -48,7 +48,7 @@ int main() {
   assert(flow.game()->remaining() == 20);
 
   flow.enter();
-  flow.entry_move(-1);
+  flow.entry_move(2);
   flow.entry_confirm(0);
   assert(flow.page() == NormalPage::SeedEntry);
   flow.seed_confirm();

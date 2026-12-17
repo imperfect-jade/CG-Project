@@ -85,6 +85,7 @@ class GameSession {
   TurnForecast forecast() const;
 
  private:
+  friend struct NormalSave;
   std::uint64_t next_random();
   int roll(int bound);
   int weighted_template(std::string_view required = {});

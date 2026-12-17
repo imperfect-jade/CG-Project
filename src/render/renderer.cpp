@@ -20,6 +20,8 @@
 #include <fstream>
 #include <sstream>
 #include <iomanip>
+#include <chrono>
+#include <ctime>
 #include <limits>
 
 namespace {
@@ -747,7 +749,7 @@ void hang_signs(TerrainMesh& mesh, const std::vector<unsigned char>& font,
   const float cx=paused ? base : std::clamp((mvp[0]*x+mvp[4]*y+mvp[8]*z+mvp[12])/w,base-.015f,base+.015f);
   const float top=paused ? pose.height : std::clamp((mvp[1]*x+mvp[5]*y+mvp[9]*z+mvp[13])/w,pose.height-.02f,pose.height+.02f);
   const Color brass{.99f,.73f,.29f}, wood{.38f,.23f,.14f}, gold{1,.86f,.51f};
-  const int count=roof?3:lawn||seed||warning||paused?2:flow.entry_count();
+  const int count=roof||paused?3:lawn||seed||warning?2:flow.entry_count();
   auto pin=[&](float u,float v,float size) {
     rounded_panel(mesh,u-size/aspect,v-size,2*size/aspect,2*size,size,aspect,wood);
     rounded_panel(mesh,u-.71f*size/aspect,v-.57f*size,1.42f*size/aspect,1.42f*size,size,aspect,brass);
@@ -767,10 +769,10 @@ void hang_signs(TerrainMesh& mesh, const std::vector<unsigned char>& font,
     cord(u,row_y(0),u+pose.lean,row_y(count-1));
   }
   pin(cx,top,.024f);
-  constexpr std::u32string_view options[]={U"继续游戏",U"随机新局",U"输入种子"};
+  constexpr std::u32string_view options[]={U"继续游戏",U"随机新局",U"输入种子",U"我的对局"};
   constexpr std::u32string_view settings[]={U"音乐设置",U"美术包",U"按键说明"};
   for (int i=0;i<count;++i) {
-    const int index=layer==MenuLayer::Door?i+3-count:i;
+    const int index=layer==MenuLayer::Door?i+4-count:i;
     const float show=scene.reveal(i);
     const bool active=seed||warning ? i==1 : item==index;
     // In pause only the ink, backing and leaf change with selection.
@@ -798,10 +800,10 @@ void hang_signs(TerrainMesh& mesh, const std::vector<unsigned char>& font,
       std::u32string_view label;
       if (seed) label=U"输入种子";
       else if (warning) label=i==0?U"将覆盖当前对局":U"确认开始新局";
-      else if (paused) label=i==0?U"继续游戏":U"返回主菜单";
+      else if (paused) label=i==0?U"继续游戏":i==1?U"保存对局":U"返回主菜单";
       else if (lawn) label=i==0?U"新建世界":U"我的世界";
       else if (roof) label=settings[i];
-      else label=options[i+3-count];
+      else label=options[i+4-count];
       sign_text(mesh,font,label,0,.005f,warning?.0052f:.0055f+lift*.0006f,aspect,print);
       pin(-half+.044f,.013f,.014f);
       pin(half-.044f,.013f,.014f);
@@ -942,7 +944,7 @@ void Renderer::draw_menu(const AppState& state, const NormalFlow& flow, int widt
     case Screen::Normal:
       if (flow.page()==NormalPage::SeedEntry) { layer=MenuLayer::Seed; item=flow.seed_digit_index(); }
       else if (flow.page()==NormalPage::ConfirmNew) layer=MenuLayer::Replace;
-      else { layer=MenuLayer::Door; item=flow.entry_selection()+3-flow.entry_count(); }
+      else { layer=MenuLayer::Door; item=flow.page()==NormalPage::Saves ? 3 : flow.entry_selection()+4-flow.entry_count(); }
       break;
     case Screen::Creative:
     case Screen::Worlds: layer=MenuLayer::Lawn; item=state.creative_selection; break;
@@ -1001,7 +1003,54 @@ void Renderer::draw_menu(const AppState& state, const NormalFlow& flow, int widt
   }
   falling_leaves(panel,menu_,aspect);
   rounded_panel(panel,-.936f,.772f,.48f,.14f,.04f,aspect,pine);
-  if (state.screen==Screen::Worlds) {
+  if (state.screen==Screen::Normal && flow.page()==NormalPage::Saves) {
+    auto label=[&](std::u32string_view text,float x,float y,float px,Color color) {
+      sign_text(panel,title_glyphs_,text,x,y,px,aspect,color);
+    };
+    label(U"我的对局",-.694f,.842f,.0044f,parchment);
+    rounded_panel(panel,-.92f,-.72f,1.84f,1.41f,.065f,aspect,parchment);
+    const auto& saves=flow.saves();
+    const int n=int(saves.size()), selected=flow.selected();
+    const int first=std::clamp(selected-2,0,std::max(0,n-5));
+    if (!n) label(U"暂无存档，暂停时可保存对局",0,.10f,.005f,ink);
+    else {
+      rounded_panel(panel,.51f,.773f,.40f,.14f,.04f,aspect,pine);
+      append_text(panel,std::to_string(selected+1)+"/"+std::to_string(n),.59f,.817f,.006f,parchment);
+      label(U"保存时间",-.58f,.553f,.0038f,ink);
+      label(U"种子",-.11f,.553f,.0038f,ink);
+      label(U"得分",.235f,.553f,.0038f,ink);
+      label(U"已放置",.50f,.553f,.0038f,ink);
+    }
+    for (int i=first;i<std::min(n,first+5);++i) {
+      const auto& s=saves[i];
+      const float y=.35f-.208f*(i-first);
+      const bool active=i==selected;
+      const Color color=active?parchment:ink;
+      if (active) rounded_panel(panel,-.87f,y-.094f,1.74f,.18f,.04f,aspect,pine);
+      using namespace std::chrono;
+      const auto stamp=system_clock::to_time_t(time_point_cast<system_clock::duration>(
+          s.time-decltype(s.time)::clock::now()+system_clock::now()+milliseconds(500)));
+      std::ostringstream date,seed;
+      date << std::put_time(std::localtime(&stamp),"%m/%d %H:%M");
+      seed << std::setw(8) << std::setfill('0') << s.seed;
+      append_text(panel,date.str(),-.805f,y-.019f,.0064f,color);
+      if (!s.error.empty()) { label(s.error,.20f,y,.004f,color); continue; }
+      append_text(panel,seed.str(),-.265f,y-.019f,.0064f,color);
+      append_text(panel,std::to_string(s.score),.135f,y-.019f,.0064f,color);
+      append_text(panel,std::to_string(s.turns),.46f,y-.019f,.0064f,color);
+      label(s.finished?U"回顾":U"继续",.738f,y+.006f,.0039f,color);
+    }
+    const bool asking=flow.prompt()!=NormalFlow::Prompt::None;
+    auto note=flow.message();
+    if (asking) note=flow.prompt()==NormalFlow::Prompt::Delete?U"确认永久删除所选存档？":U"读取将替换当前对局，未保存进度会丢失";
+    if (!note.empty()) label(note,0,-.602f,.00375f,{.61f,.20f,.10f});
+    rounded_panel(panel,-.91f,-.925f,1.82f,.14f,.045f,aspect,pine);
+#ifdef _WIN32
+    label(asking?U"ENTER 确认    ESC 取消":U"上下选择   ENTER 打开   X 删除   ESC 返回",0,-.85f,.00385f,parchment);
+#else
+    label(asking?U"A 确认    B 取消":U"上下选择   A 打开   X 删除   B 返回",0,-.85f,.00385f,parchment);
+#endif
+  } else if (state.screen==Screen::Worlds) {
     sign_text(panel,title_glyphs_,U"我的世界",-.694f,.842f,.0044f,aspect,parchment);
     rounded_panel(panel,-.91f,-.39f,.83f,.91f,.06f,aspect,parchment);
     sign_text(panel,title_glyphs_,U"暂无保存的世界",-.495f,.34f,.0047f,aspect,pine);
@@ -1045,6 +1094,7 @@ void Renderer::draw(const AppState& state, const NormalFlow& flow, const Camera&
   gl_.uniform3(terrain_light_color_, 1, 1, 1);
   gl_.uniform1(terrain_light_intensity_, 1);
   if (state.screen!=Screen::Normal || flow.choosing_game()) {
+    cached_draw_count_=-1;
     if (pause_signs_.opening()>0) pause_signs_={};
     draw_menu(state,flow,width,height,seconds,entrance,music);
     return;
@@ -1637,7 +1687,7 @@ void Renderer::draw_normal(const NormalFlow& flow, const Camera& source, int wid
     draw_board(game->board());
     if (entrance.rise() < .68f) return;
     TerrainMesh markers;
-    if (settled && game->highlight_tasks()) {
+    if (settled && flow.page()!=NormalPage::Review && game->highlight_tasks()) {
       for (std::size_t i=0;i<game->board().size();++i) {
         const PlacedTile& placed=game->board()[i];
         bool member=false;
@@ -1784,6 +1834,17 @@ void Renderer::draw_normal(const NormalFlow& flow, const Camera& source, int wid
       const Quest& next = *game->next()->quest;
       quest_badge(hud,dockCenter,dockTop-.025f,aspect,next,next.target);
     }
+  } else if (flow.page()==NormalPage::Review) {
+    rounded_panel(hud,-.94f,.76f,.90f,.15f,.04f,aspect,pine);
+    sign_text(hud,title_glyphs_,U"终局回顾",-.718f,.84f,.0042f,aspect,parchment);
+    append_text(hud,std::to_string(game->score()),-.46f,.81f,.008f,parchment);
+#ifdef _WIN32
+    const auto hint=U"ESC 返回";
+#else
+    const auto hint=U"B 返回";
+#endif
+    rounded_panel(hud,-.94f,-.92f,.45f,.13f,.04f,aspect,pine);
+    sign_text(hud,title_glyphs_,hint,-.72f,-.85f,.0041f,aspect,parchment);
   } else if (paused) {
     rounded_panel(hud,-.936f,.772f,.48f,.14f,.04f,aspect,pine);
     sign_text(hud,title_glyphs_,U"游戏暂停",-.694f,.842f,.0044f,aspect,parchment);
@@ -1814,6 +1875,10 @@ void Renderer::draw_normal(const NormalFlow& flow, const Camera& source, int wid
     }
     dialog_button("BACK",-.445f-extra,true);
     for (auto i=first; i<hud.vertices.size(); ++i) hud.vertices[i].position[1]+=extra/2;
+  }
+  if (!flow.message().empty() && (paused || finished || flow.message()==U"保存失败")) {
+    rounded_panel(hud,-.74f,-.715f,.72f,.133f,.04f,aspect,pine);
+    sign_text(hud,title_glyphs_,flow.message(),-.38f,-.645f,.0041f,aspect,parchment);
   }
   if (flow.page() == NormalPage::Playing && award_time > 0 && game->board().size() > 1) {
     float x, y;

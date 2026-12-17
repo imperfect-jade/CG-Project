@@ -69,7 +69,7 @@ int main() {
   assert(load_profile(path,saved) && saved.placements==201);
   while (restart.page()==NormalPage::Playing) assert(restart.place());
   restart.back();
-  assert(restart.entry_count()==2 && !restart.game());
+  assert(restart.entry_count()==3 && !restart.game());
   restart.entry_confirm(seed);
   assert(restart.game()->opening_profile().placements>201);
   std::ofstream(path)<<"HEXHAVEN-1\n0 0 0 1\n";

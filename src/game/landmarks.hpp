@@ -46,6 +46,7 @@ struct RegionMap;
 struct Achievements {
   PlayerProfile profile;
   int perfects = 0;
+  int counted_turns = -1;
   std::vector<Landmark> discoveries;
 
   void record(const RegionMap& after, int completed_quests, bool perfect);

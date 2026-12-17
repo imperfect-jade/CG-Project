@@ -5,7 +5,7 @@
 
 namespace fs = std::filesystem;
 
-bool load_profile(const fs::path& path, PlayerProfile& profile) {
+bool load_profile(const fs::path& path, PlayerProfile& profile, CountedTurns* turns) {
   std::ifstream input(path);
   if (!input) {
     std::error_code error;
@@ -24,12 +24,19 @@ bool load_profile(const fs::path& path, PlayerProfile& profile) {
     if (it == landmarks.end()) return false;
     data.unlocked.set(it-landmarks.begin());
   }
-  if (int(data.unlocked.count()) != count || input >> id) return false;
+  if (int(data.unlocked.count()) != count) return false;
+  CountedTurns records;
+  while (input >> id) {
+    int turn;
+    if (id!="TURN" || !(input>>id>>turn) || turn<0) return false;
+    records[id]=turn;
+  }
+  if (turns) *turns=std::move(records);
   profile = data;
   return true;
 }
 
-bool save_profile(const fs::path& path, const PlayerProfile& profile) {
+bool save_profile(const fs::path& path, const PlayerProfile& profile, CountedTurns* turns) {
   auto temp = path;
   temp += ".tmp";
   std::ofstream out(temp);
@@ -37,6 +44,7 @@ bool save_profile(const fs::path& path, const PlayerProfile& profile) {
       << profile.forests << ' ' << profile.unlocked.count() << '\n';
   for (std::size_t i=0; i<landmarks.size(); ++i)
     if (profile.unlocked[i]) out << landmarks[i].id << '\n';
+  if (turns) for (const auto& [id,turn]:*turns) out << "TURN " << id << ' ' << turn << '\n';
   out.close();
   if (!out) return false;
   std::error_code error;

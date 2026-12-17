@@ -91,7 +91,11 @@ int main(int argc, char** argv) {
   } catch (const std::exception&) {}
   state.editor.set_decoration_layout(&decoration_layout);
   NormalFlow flow;
-  if (!smoke) flow.open_profile(std::filesystem::u8path(assets).parent_path()/"player.profile");
+  if (!smoke) {
+    const auto root=std::filesystem::u8path(assets).parent_path();
+    flow.open_profile(root/"player.profile");
+    flow.open_saves(root/"saves"/"normal");
+  }
   const auto slots_path=std::filesystem::u8path(assets).parent_path()/"creative.slots";
   if (!smoke) state.editor.load_slots(slots_path,flow.profile());
   Camera camera;
@@ -115,13 +119,13 @@ int main(int argc, char** argv) {
       return;
     }
     if (flow.page() == NormalPage::Entry) state.apply(Action::Back);
-    else flow.back();
+    else flow.back(camera);
     camera_holds = {};
     cursor_held = false;
   };
   auto place = [&] {
     const auto previous = flow.game()->discoveries().size();
-    if (!flow.place()) return;
+    if (!flow.place(camera)) return;
     award_time = 1.0f;
     if (flow.game()->last_award().is_major_reward() || flow.game()->discoveries().size()!=previous) rumble.pulse();
   };
@@ -155,11 +159,13 @@ int main(int argc, char** argv) {
     const bool choosing=flow.choosing_game();
     if (flow.page() == NormalPage::Entry) {
       std::uint32_t seed = 0;
-      if (flow.entry_selection() == (flow.game() ? 1 : 0)) {
+      if (flow.entry_selection() == (flow.can_continue() ? 1 : 0)) {
         std::random_device source;
         seed = source() % 100000000U;
       }
       flow.entry_confirm(seed);
+    } else if (flow.page()==NormalPage::Saves) {
+      flow.confirm_save();
     } else if (flow.page() == NormalPage::SeedEntry) {
       flow.seed_confirm();
     } else if (flow.page() == NormalPage::ConfirmNew) {
@@ -169,9 +175,10 @@ int main(int argc, char** argv) {
     }
     else if (flow.page() == NormalPage::Paused) {
       if (flow.pause_confirm()) state.apply(Action::Back);
-    } else flow.back();
-    if (choosing && flow.page()==NormalPage::Playing) {
-      camera={};
+    } else if (flow.page()==NormalPage::Finished) flow.back();
+    if (choosing && flow.viewing()) {
+      camera=flow.camera();
+      award_time=0;
       entrance.time=0;
     }
   };
@@ -181,6 +188,7 @@ int main(int argc, char** argv) {
   };
   auto library = [&] {
     if (state.screen==Screen::Editor) state.editor.open_library();
+    else if (state.screen==Screen::Normal) flow.request_delete();
   };
   auto toggle_overlay = [&] {
     if (state.screen==Screen::Editor) state.editor.open_tools();
@@ -193,7 +201,7 @@ int main(int argc, char** argv) {
       return;
     }
     if (state.screen == Screen::Editor ||
-        (state.screen == Screen::Normal && flow.page() == NormalPage::Playing)) {
+        (state.screen == Screen::Normal && flow.viewing())) {
       if (vertical > 0) camera_holds[0].press();
       if (vertical < 0) camera_holds[1].press();
       if (horizontal < 0) camera_holds[2].press();
@@ -228,6 +236,8 @@ int main(int argc, char** argv) {
           music.rustle();
         }
         break;
+      case NormalPage::Saves: if (vertical) flow.select_save(-vertical); break;
+      case NormalPage::Review: break;
       case NormalPage::Paused: if (vertical) flow.pause_move(vertical > 0 ? -1 : 1); break;
       case NormalPage::ConfirmNew: break;
       case NormalPage::Playing:
@@ -246,6 +256,7 @@ int main(int argc, char** argv) {
     const int previous_creative=state.creative_selection;
     const int previous_collection=state.collection_selection;
     const int previous_item=state.settings_selection;
+    const int previous_save=flow.selected();
     const int previous_entry=flow.entry_selection();
     const int previous_pause=flow.pause_selection();
     const int previous_digit=flow.seed_digit_index();
@@ -370,13 +381,13 @@ int main(int argc, char** argv) {
         (previous_screen!=state.screen && (state.screen==Screen::Settings || state.screen==Screen::Collection || state.screen==Screen::Menu)) ||
         (state.screen==Screen::Normal && flow.choosing_game() &&
          (previous_screen!=state.screen || flow.page()!=previous_page ||
-          flow.entry_selection()!=previous_entry || flow.seed_digit_index()!=previous_digit)))
+          flow.selected()!=previous_save || flow.entry_selection()!=previous_entry || flow.seed_digit_index()!=previous_digit)))
       music.rustle();
     entrance.advance(seconds);
     award_time = std::fmax(0.0f, award_time - seconds);
     const bool editing = state.screen == Screen::Editor && state.editor.can_move_cursor();
-    if (editing || (!entrance.active() && state.screen == Screen::Normal && flow.page() == NormalPage::Playing)) {
-      if (!editing) flow.advance_notice(seconds);
+    if (editing || (!entrance.active() && state.screen == Screen::Normal && flow.viewing())) {
+      if (!editing && flow.page()==NormalPage::Playing) flow.advance_notice(seconds);
       const Uint8* keys = SDL_GetKeyboardState(nullptr);
       auto held = [&](SDL_Scancode key, SDL_GameControllerButton button) {
         return keys[key] || (controller && SDL_GameControllerGetButton(controller, button));
@@ -405,7 +416,7 @@ int main(int argc, char** argv) {
       if (pan_length > 1.0f) { right /= pan_length; forward /= pan_length; }
       if (editing) camera.pan(right, forward, seconds, {});
       else camera.pan(right, forward, seconds, flow.game()->board());
-      if (!(editing && state.editor.photo_mode) && cursor_x * cursor_x + cursor_y * cursor_y > 0.20f) {
+      if ((editing ? !state.editor.photo_mode : flow.page()==NormalPage::Playing) && cursor_x * cursor_x + cursor_y * cursor_y > 0.20f) {
         cursor_repeat -= seconds;
         if (!cursor_held || cursor_repeat <= 0.0f) {
           const int direction = stick_direction(cursor_x, cursor_y, camera.azimuth);
@@ -438,7 +449,7 @@ int main(int argc, char** argv) {
       if (frames == 6) entrance={};
       if (frames >= 7 && frames <= 10) place();
       if (frames == 12) back();
-      if (frames == 13) { flow.pause_move(1); confirm(); }
+      if (frames == 13) { flow.pause_move(2); confirm(); }
       if (frames == 14) { direction_key(1,0); confirm(); }
       if (frames == 15) confirm();
       if (frames == 16) library();

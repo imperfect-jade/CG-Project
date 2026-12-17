@@ -10,9 +10,12 @@ void Achievements::record(const RegionMap& after, int completed_quests, bool per
   };
   const auto forest = region('F');
   const auto water = region('W');
-  ++profile.placements;
-  profile.quests += completed_quests;
-  if (forest.size) ++profile.forests;
+  if (int(newest)>counted_turns) {
+    counted_turns=int(newest);
+    ++profile.placements;
+    profile.quests += completed_quests;
+    if (forest.size) ++profile.forests;
+  }
   if (perfect) ++perfects;
 
   auto check = [&](Landmark id, int progress) {
