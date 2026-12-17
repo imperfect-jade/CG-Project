@@ -109,6 +109,15 @@ int main() {
   std::ofstream(corrupt) << "HEX-CREATIVE-1 1 9 broken\n";
   assert(CreativeMapStore::read(corrupt, loaded) == U"地图损坏");
   assert(loaded.number == untouched.number && loaded.board.size() == untouched.board.size());
+  // Valid terrain letters alone do not guarantee a renderable tile.
+  for (const char* tile : {"18 0 WWWGGG", "18 0 WGGGGG", "0 0 WWWWWW"}) {
+    std::ofstream(corrupt) << "HEX-CREATIVE-1 1 9\n0 0 0 0 10\n0 1 0 1 1 1 1\n1 0\n0 0 "
+                           << tile << '\n';
+    assert(!CreativeMapStore::read(corrupt, loaded).empty());
+  }
+  auto split = sample_map(1);
+  split.objects.front().resource = "landmark.waterwheel";
+  assert(!CreativeMapStore::write(path, split));
   const auto entries = CreativeMapStore::list(folder, ec);
   assert(entries.size() == 3 && !ec);
   int damaged = 0;

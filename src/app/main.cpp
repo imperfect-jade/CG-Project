@@ -98,9 +98,9 @@ int main(int argc, char** argv) {
     flow.open_saves(root/"saves"/"normal");
     state.open_creative_saves(root/"saves"/"creative");
   } else {
-    smoke_creative=std::filesystem::temp_directory_path()/"hexhaven-smoke-creative";
-    std::error_code ec;
-    std::filesystem::remove_all(smoke_creative,ec);
+    smoke_creative=std::filesystem::temp_directory_path()/
+        ("hexhaven-smoke-creative-"+std::to_string(SDL_GetPerformanceCounter()));
+    if (!std::filesystem::create_directory(smoke_creative)) return 1;
     state.open_creative_saves(smoke_creative);
   }
   const auto slots_path=root/"creative.slots";
@@ -486,6 +486,7 @@ int main(int argc, char** argv) {
         CreativeMapStore::write_thumbnail(state.pending_thumbnail,thumbnail.width,thumbnail.height,
                                           thumbnail.rgba.data());
       state.pending_thumbnail.clear();
+      state.thumbnail_data={};
     }
     if (smoke && get_error && get_error() != GL_NO_ERROR) {
       std::cerr << "GLES draw error\n"; result = 1; state.screen = Screen::Quit;
@@ -521,9 +522,26 @@ int main(int argc, char** argv) {
       if (frames == 29) state.editor.undo();
       if (frames == 30) state.editor.redo();
       if (frames == 31) back();
-      if (frames == 32) { confirm(); direction_key(0,-1); confirm(); }
-      if (frames == 33) confirm();
-      if (frames >= 34) state.screen = Screen::Quit;
+      if (frames == 32) confirm(); // Save and exit.
+      if (frames == 33) {
+        CreativeThumbnail thumbnail;
+        if (state.screen!=Screen::Creative || state.worlds.size()!=1 ||
+            !CreativeMapStore::read_thumbnail(creative_thumbnail_path(state.worlds.front().path),thumbnail)) {
+          std::cerr << "Creative save or thumbnail failed\n";
+          result=1;
+        }
+        confirm(); // Continue from disk.
+      }
+      if (frames == 34) {
+        if (state.screen!=Screen::Editor || state.editor.board.empty() ||
+            state.worlds.empty() || state.editor.board.size()!=state.worlds.front().tiles) {
+          std::cerr << "Creative reload failed\n";
+          result=1;
+        }
+        back();
+      }
+      if (frames == 35) { state.move_creative_selection(-1); confirm(); }
+      if (frames >= 36) state.screen = Screen::Quit;
     }
   }
   if (smoke && !smoke_creative.empty()) {

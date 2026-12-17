@@ -1681,7 +1681,7 @@ void Renderer::draw_editor(const AppState& state, const Camera& camera, int widt
   if (e.panel==BuildPanel::Tools) {
     const int first=static_cast<int>(e.first_tool());
     const int count=static_cast<int>(BuildTool::Save)+1-first;
-    const float top=.71f, bottom=top-.134f*count-.24f;
+    const float top=.73f, step=.122f, bottom=top-step*count-.24f;
     rounded_panel(hud,-.92f,bottom,.61f,top-bottom,.05f,aspect,pine);
     sign_text(hud,title_glyphs_,occupied?U"地块操作":U"建造工具",-.615f,top-.11f,.0045f,aspect,honey);
     const std::u32string_view labels[]={U"复制",U"替换",U"删除",U"撤销",U"重做",
@@ -1689,10 +1689,10 @@ void Renderer::draw_editor(const AppState& state, const Camera& camera, int widt
                                       e.river_snap?U"关闭河流吸附":U"开启河流吸附",U"镜头取景",U"摄影模式",U"保存世界"};
     for (int i=first;i<first+count;++i) {
       const auto action=static_cast<BuildTool>(i);
-      const float y=top-.30f-(i-first)*.134f;
+      const float y=top-.30f-(i-first)*step;
       const bool active=e.tool==action;
       const bool enabled=e.enabled(action);
-      if (active) rounded_panel(hud,-.88f,y-.066f,.53f,.132f,.028f,aspect,enabled?honey:ink);
+      if (active) rounded_panel(hud,-.88f,y-.059f,.53f,.118f,.028f,aspect,enabled?honey:ink);
       const auto color=!enabled?Color{.55f,.62f,.59f}:active?pine:parchment;
       sign_text(hud,title_glyphs_,labels[i],-.615f,y,.0043f,aspect,color);
     }

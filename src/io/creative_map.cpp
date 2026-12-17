@@ -76,20 +76,25 @@ bool valid(const CreativeMapData& data) {
     return false;
   std::set<std::pair<int, int>> coordinates;
   for (const auto& placed : data.board) {
-    if (std::abs(placed.coord.q) > 100000 || std::abs(placed.coord.r) > 100000) return false;
+    if (placed.coord.q < -100000 || placed.coord.q > 100000 ||
+        placed.coord.r < -100000 || placed.coord.r > 100000) return false;
     if (!coordinates.insert({placed.coord.q, placed.coord.r}).second) return false;
     const auto& tile = placed.tile;
     if (tile.template_index < 0 || tile.template_index >= creative_type_count) return false;
     if (tile.rotation < 0 || tile.rotation >= 6 || tile.quest) return false;
-    for (char edge : tile.edges)
-      if (std::string_view("GFWV").find(edge) == std::string_view::npos) return false;
+    if (tile.is_river()) {
+      // Snapping may change both outlets, but never their number.
+      if (std::count(tile.edges.begin(), tile.edges.end(), 'W') != 2 ||
+          std::count(tile.edges.begin(), tile.edges.end(), 'G') != 4) return false;
+    } else if (tile.edges != tile_definition(tile.template_index).edges) return false;
   }
   std::set<int> ids;
   for (const auto& object : data.objects) {
     if (object.id <= 0 || !ids.insert(object.id).second) return false;
     if (int(object.kind) < 0 || int(object.kind) > 2) return false;
     if (int(object.primitive) < 0 || int(object.primitive) >= primitive_count) return false;
-    if (!valid_resource(object.resource)) return false;
+    if (!valid_resource(object.resource) || object.resource.rfind("landmark.", 0) == 0 ||
+        object.id == std::numeric_limits<int>::max()) return false;
     if (!finite3(object.position) ||
         !std::all_of(object.position.begin(), object.position.end(),
                      [](float v) { return std::abs(v) <= 10000.f; }))
@@ -279,7 +284,8 @@ std::u32string_view CreativeMapStore::read(const fs::path& path, CreativeMapData
     std::string edges;
     if (!(in >> placed.coord.q >> placed.coord.r >> placed.tile.template_index >>
           placed.tile.rotation >> edges) ||
-        std::abs(placed.coord.q) > 100000 || std::abs(placed.coord.r) > 100000 ||
+        placed.coord.q < -100000 || placed.coord.q > 100000 ||
+        placed.coord.r < -100000 || placed.coord.r > 100000 ||
         placed.tile.template_index < 0 || placed.tile.template_index >= creative_type_count ||
         placed.tile.rotation < 0 || placed.tile.rotation >= 6 || edges.size() != 6)
       return corrupt;
