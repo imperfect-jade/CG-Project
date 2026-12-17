@@ -6,6 +6,8 @@
 #include "render/renderer.hpp"
 #include "scene/camera.hpp"
 #include "scene/decoration.hpp"
+#include "io/image_png.hpp"
+#include "io/obj_scene.hpp"
 #include <SDL.h>
 #include "render/gles.hpp"
 #include <array>
@@ -105,6 +107,10 @@ int main(int argc, char** argv) {
   }
   const auto slots_path=root/"creative.slots";
   if (!smoke) state.editor.load_slots(slots_path,flow.profile());
+  const auto output_root = smoke ? smoke_creative : root;
+  const auto screenshot_folder = output_root/"screenshots";
+  const auto export_folder = output_root/"exports";
+  bool pending_screenshot = false;
   Camera camera;
   BoardEntrance entrance;
   std::array<HoldMotion, 4> camera_holds;
@@ -147,7 +153,8 @@ int main(int argc, char** argv) {
     if (state.screen != Screen::Normal) {
       const Screen before = state.screen;
       const auto previous=state.editor.cursor;
-      const bool assigning=before==Screen::Editor && state.editor.panel==BuildPanel::Assign;
+      const bool assigning=before==Screen::Editor &&
+          (state.editor.panel==BuildPanel::Assign || state.editor.panel==BuildPanel::ObjectAssign);
       state.apply(Action::Confirm,flow.profile(),&camera);
       if (before==Screen::Editor && state.screen==Screen::Editor && !(previous==state.editor.cursor))
         center_editor();
@@ -189,7 +196,11 @@ int main(int argc, char** argv) {
     else if (state.screen==Screen::Normal && flow.page()==NormalPage::Playing) flow.game()->rotate(step);
   };
   auto library = [&] {
-    if (state.screen==Screen::Editor) state.editor.open_library();
+    if (state.screen==Screen::Editor) {
+      if (state.editor.edit_mode==EditMode::Object || state.editor.object_browsing())
+        state.editor.open_object_library();
+      else state.editor.open_library();
+    }
     else if (state.screen==Screen::Worlds) state.request_world_manage();
     else if (state.screen==Screen::Normal) flow.request_delete();
   };
@@ -349,8 +360,28 @@ int main(int argc, char** argv) {
               state.editor.toggle_photo();
             break;
           case SDLK_1: case SDLK_2: case SDLK_3: case SDLK_4: case SDLK_5: case SDLK_6: case SDLK_7:
-            if (state.screen==Screen::Editor && state.editor.panel==BuildPanel::Map)
-              state.editor.select_slot(event.key.keysym.sym-SDLK_1);
+            if (state.screen==Screen::Editor && state.editor.panel==BuildPanel::Map) {
+              const int index=event.key.keysym.sym-SDLK_1;
+              if (state.editor.edit_mode==EditMode::Object) state.editor.select_object_slot(index);
+              else state.editor.select_slot(index);
+            }
+            break;
+          case SDLK_m:
+            if (state.screen==Screen::Editor) state.editor.toggle_mode();
+            break;
+          case SDLK_o:
+            if (state.screen==Screen::Editor) state.editor.open_object_tools();
+            break;
+          case SDLK_l:
+            if (state.screen==Screen::Editor) state.editor.open_lighting();
+            break;
+          case SDLK_c:
+            if (state.screen==Screen::Editor && state.editor.panel==BuildPanel::Map &&
+                state.editor.edit_mode==EditMode::Object)
+              state.editor.cycle_object(1);
+            break;
+          case SDLK_F12:
+            if (state.screen==Screen::Editor) state.editor.screenshot_requested=true;
             break;
           case SDLK_y: toggle_overlay(); break;
           case SDLK_RETURN: case SDLK_SPACE: confirm(); break;
@@ -364,8 +395,11 @@ int main(int argc, char** argv) {
         if (event.caxis.value<8000) trigger_down[side]=false;
         if (!trigger_down[side] && event.caxis.value>16000) {
           trigger_down[side]=true;
-          if (state.screen==Screen::Editor && state.editor.panel==BuildPanel::Map)
-            state.editor.select_slot((state.editor.slot+(side?1:6))%7);
+          if (state.screen==Screen::Editor && state.editor.panel==BuildPanel::Map) {
+            if (state.editor.edit_mode==EditMode::Object)
+              state.editor.select_object_slot((state.editor.object_slot+(side?1:6))%7);
+            else state.editor.select_slot((state.editor.slot+(side?1:6))%7);
+          }
         }
       }
       if (event.type == SDL_CONTROLLERBUTTONDOWN) {
@@ -474,6 +508,25 @@ int main(int argc, char** argv) {
         }
       } else { cursor_held = false; cursor_repeat = 0.0f; }
     }
+    if (state.screen==Screen::Editor) {
+      if (state.editor.export_requested) {
+        state.editor.export_requested=false;
+        std::map<std::string,std::vector<ModelVertex>> models;
+        std::string export_error;
+        if (!renderer.scene_models(models,export_error))
+          state.creative_message=U"导出失败";
+        else {
+          const auto path=next_scene_obj_path(export_folder);
+          if (export_creative_obj(path,state.editor.board,state.editor.objects,models,export_error))
+            state.creative_message=U"已导出场景";
+          else state.creative_message=U"导出失败";
+        }
+      }
+      if (state.editor.screenshot_requested) {
+        state.editor.screenshot_requested=false;
+        pending_screenshot=true;
+      }
+    }
     int width, height;
     SDL_GL_GetDrawableSize(window, &width, &height);
     renderer.draw(state, flow, camera, width, height, award_time, music, seconds, entrance);
@@ -486,6 +539,17 @@ int main(int argc, char** argv) {
         CreativeMapStore::write_thumbnail(state.pending_thumbnail,thumbnail.width,thumbnail.height,
                                           thumbnail.rgba.data());
       state.pending_thumbnail.clear();
+    }
+    if (pending_screenshot) {
+      pending_screenshot=false;
+      if (state.screen==Screen::Editor && width>0 && height>0) {
+        std::vector<unsigned char> pixels;
+        if (renderer.capture_screenshot(width,height,pixels)) {
+          const auto path=next_screenshot_path(screenshot_folder);
+          state.creative_message=write_png(path,width,height,pixels.data())
+              ? U"已保存截图" : U"截图失败";
+        } else state.creative_message=U"截图失败";
+      }
     }
     if (smoke && get_error && get_error() != GL_NO_ERROR) {
       std::cerr << "GLES draw error\n"; result = 1; state.screen = Screen::Quit;
@@ -520,10 +584,21 @@ int main(int argc, char** argv) {
       if (frames == 28) { toggle_overlay(); direction_key(0,-1); direction_key(0,-1); confirm(); }
       if (frames == 29) state.editor.undo();
       if (frames == 30) state.editor.redo();
-      if (frames == 31) back();
-      if (frames == 32) { confirm(); direction_key(0,-1); confirm(); }
-      if (frames == 33) confirm();
-      if (frames >= 34) state.screen = Screen::Quit;
+      // Object library, tool panel, lighting panel, screenshot and OBJ export.
+      if (frames == 31) state.editor.open_object_library();
+      if (frames == 32) state.editor.confirm();
+      if (frames == 33) state.editor.open_object_tools();
+      if (frames == 34) state.editor.back();
+      if (frames == 35) state.editor.open_lighting();
+      if (frames == 36) state.editor.back();
+      if (frames == 37) {
+        state.editor.screenshot_requested = true;
+        state.editor.export_requested = true;
+      }
+      if (frames == 38) back();
+      if (frames == 39) { confirm(); direction_key(0,-1); confirm(); }
+      if (frames == 40) confirm();
+      if (frames >= 41) state.screen = Screen::Quit;
     }
   }
   if (smoke && !smoke_creative.empty()) {

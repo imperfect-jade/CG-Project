@@ -6,6 +6,7 @@
 #include "scene/terrain_mesh.hpp"
 #include "scene/primitive.hpp"
 #include "scene/decoration.hpp"
+#include "io/obj_model.hpp"
 #include <map>
 
 #include <SDL.h>
@@ -26,6 +27,8 @@ class Renderer {
   void draw_save_prompt(const NormalFlow&,int width,int height);
   void draw_world_prompt(const AppState&,int width,int height);
   bool capture_thumbnail(const CreativeMapData&,CreativeThumbnail&);
+  bool capture_screenshot(int width, int height, std::vector<unsigned char>& rgba);
+  bool scene_models(std::map<std::string, std::vector<ModelVertex>>& models, std::string& error) const;
   void shutdown();
   void enter_materials() { selected_pack_ = active_pack_; }
   void move_material(int step);
@@ -124,7 +127,11 @@ class Renderer {
   std::vector<PlacedTile> editor_preview_;
   std::vector<SceneObject> editor_extras_;
   DecorationLayout layout_data_;
+  std::map<std::string, std::vector<ModelVertex>> models_;
   void draw_library(const Creative& editor,int width,int height);
+  void draw_object_library(const Creative& editor,int width,int height);
+  void draw_object_tools(TerrainMesh& panel,const Creative& editor,float aspect);
+  void draw_lighting(TerrainMesh& panel,const Creative& editor,float aspect);
   struct CachedThumbnail { GLuint texture=0; std::filesystem::file_time_type time{}; };
   std::map<std::string,CachedThumbnail> world_thumbnails_;
   GLuint world_thumbnail_texture(const CreativeMapEntry&);

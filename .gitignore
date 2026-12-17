@@ -25,6 +25,8 @@ player.profile
 player.profile.tmp
 /saves/normal/
 /saves/creative/
+/screenshots/
+/exports/
 creative.slots
 creative.slots.tmp
 /device/Apps/Hexhaven/screenshots/
