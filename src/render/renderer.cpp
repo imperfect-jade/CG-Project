@@ -778,7 +778,8 @@ void hang_signs(TerrainMesh& mesh, const std::vector<unsigned char>& font,
   const float cx=paused ? base : std::clamp((mvp[0]*x+mvp[4]*y+mvp[8]*z+mvp[12])/w,base-.015f,base+.015f);
   const float top=paused ? pose.height : std::clamp((mvp[1]*x+mvp[5]*y+mvp[9]*z+mvp[13])/w,pose.height-.02f,pose.height+.02f);
   const Color brass{.99f,.73f,.29f}, wood{.38f,.23f,.14f}, gold{1,.86f,.51f};
-  const int count=roof?4:paused?3:seed?2:lawn?(lawn_continue?3:2):flow.entry_count();
+  const bool new_game=layer==MenuLayer::Door && flow.page()==NormalPage::NewGame;
+  const int count=roof?4:paused?3:seed||new_game?2:lawn?(lawn_continue?3:2):flow.entry_count();
   auto pin=[&](float u,float v,float size) {
     rounded_panel(mesh,u-size/aspect,v-size,2*size/aspect,2*size,size,aspect,wood);
     rounded_panel(mesh,u-.71f*size/aspect,v-.57f*size,1.42f*size/aspect,1.42f*size,size,aspect,brass);
@@ -798,7 +799,7 @@ void hang_signs(TerrainMesh& mesh, const std::vector<unsigned char>& font,
     cord(u,row_y(0),u+pose.lean,row_y(count-1));
   }
   pin(cx,top,.024f);
-  constexpr std::u32string_view options[]={U"继续游戏",U"随机新局",U"输入种子",U"我的对局"};
+  constexpr std::u32string_view options[]={U"继续游戏",U"新建对局",U"地图挑战",U"我的对局"};
   const std::u32string_view settings[]={U"音乐设置",U"美术包",U"按键说明",developer?U"开发者模式 开":U"开发者模式 关"};
   for (int i=0;i<count;++i) {
     const int index=layer==MenuLayer::Door?i+4-count:i;
@@ -832,6 +833,7 @@ void hang_signs(TerrainMesh& mesh, const std::vector<unsigned char>& font,
       else if (lawn) label=lawn_continue ? (i==0?U"继续建造":i==1?U"新建世界":U"我的世界")
                                         : (i==0?U"新建世界":U"我的世界");
       else if (roof) label=settings[i];
+      else if (new_game) label=i?U"输入种子":U"随机种子";
       else label=options[i+4-count];
       sign_text(mesh,font,label,0,.005f,roof && i==3 ? .00425f : .0055f+lift*.0006f,aspect,print);
       pin(-half+.044f,.013f,.014f);
@@ -1110,6 +1112,15 @@ void Renderer::draw_world_prompt(const AppState& state,int width,int height) {
   gl_.enable(GL_DEPTH_TEST);
 }
 
+namespace { std::u32string_view tile_name(int id); }
+
+static std::u32string record_label(int score) { return score<0?U"暂无":digits(score); }
+
+static std::u32string seed_label(unsigned seed) {
+  auto s=digits(seed);
+  return std::u32string(8-s.size(),U'0')+s;
+}
+
 void Renderer::draw_menu(const AppState& state, const NormalFlow& flow, int width, int height,
                          float seconds, const BoardEntrance& entrance, const Music& music) {
   const int selection=state.selection;
@@ -1118,7 +1129,9 @@ void Renderer::draw_menu(const AppState& state, const NormalFlow& flow, int widt
   switch (state.screen) {
     case Screen::Normal:
       if (flow.page()==NormalPage::SeedEntry) { layer=MenuLayer::Seed; item=flow.seed_digit_index(); }
-      else { layer=MenuLayer::Door; item=flow.page()==NormalPage::Saves ? 3 : flow.entry_selection()+4-flow.entry_count(); }
+      else { layer=MenuLayer::Door; item=flow.page()==NormalPage::Saves ? 3 :
+          flow.page()==NormalPage::NewGame?flow.option()+2:
+          flow.page()==NormalPage::Entry?flow.entry_selection()+4-flow.entry_count():2; }
       break;
     case Screen::Creative:
     case Screen::Worlds: layer=MenuLayer::Lawn; item=state.creative_selection; break;
@@ -1177,6 +1190,65 @@ void Renderer::draw_menu(const AppState& state, const NormalFlow& flow, int widt
   }
   falling_leaves(panel,menu_,aspect);
   rounded_panel(panel,-.936f,.772f,.48f,.14f,.04f,aspect,pine);
+  if (state.screen==Screen::Normal && (flow.deck_open() || flow.page()==NormalPage::Detail)) {
+    const bool deck=flow.deck_open();
+    auto label=[&](std::u32string_view text,float x,float y,float px,Color c) {
+      sign_text(panel,title_glyphs_,text,x,y,px,aspect,c);
+    };
+    const auto* game=flow.game();
+    label(deck?(game?U"剩余牌池":U"完整牌池"):U"挑战详情",-.694f,.842f,.0044f,parchment);
+    rounded_panel(panel,-.92f,-.72f,1.84f,1.41f,.065f,aspect,parchment);
+    rounded_panel(panel,-.91f,-.925f,1.82f,.14f,.045f,aspect,pine);
+    if (!deck) {
+      const auto& entry=state.worlds[flow.map_index()];
+      const auto stats=flow.stats(entry.number);
+      const auto& counts=flow.snapshot().counts;
+      int rare=0;
+      for (int i=base_template_count;i<deck_template_count;++i) rare+=counts[i];
+      label(creative_world_name(entry.number),-.46f,.53f,.0057f,ink);
+      label(digits(entry.tiles)+U" 块地形   "+digits(rare)+U" 座地标",-.46f,-.545f,.0042f,ink);
+      label(stats.best<0?U"尚未挑战":U"最高分  "+digits(stats.best),.43f,.50f,.0049f,ink);
+      if (stats.best>=0) label(U"种子  "+seed_label(stats.best_seed),.43f,.343f,.004f,ink);
+      const char32_t* options[]={U"随机挑战",U"指定种子",U"挑战最高纪录"};
+      for (int i=0;i<3;++i) {
+        const float y=.105f-.248f*i;
+        const bool active=flow.option()==i;
+        if (active) rounded_panel(panel,.042f,y-.103f,.78f,.21f,.043f,aspect,pine);
+        label(options[i],.43f,y+.005f,.0049f,active?parchment:i==2&&stats.best<0?Color{.6f,.62f,.57f}:ink);
+      }
+      label(U"上下选择    X 查看完整牌池    返回键取消",0,-.85f,.00365f,parchment);
+      upload(hud_gpu_,panel);
+      draw_mesh(hud_gpu_,false);
+      auto tex=world_thumbnail_texture(entry);
+      if (tex) draw_texture_quad(tex,-.86f,-.40f,.80f,.80f);
+      gl_.enable(GL_DEPTH_TEST);
+      return;
+    }
+    const auto& items=flow.inventory();
+    const int first=flow.deck_index()/12*12;
+    const int end=std::min(first+12,int(items.size()));
+    auto x=[&](int i){return -.63f+.42f*(i%4);};
+    auto y=[&](int i){return .425f-.388f*((i-first)/4);};
+    label(game?U"未翻开 "+digits(game->stock()):U"共 "+digits(flow.snapshot().total())+U" 块",-.65f,-.596f,.00375f,ink);
+    if (game) {
+      label(U"当前 "+std::u32string(tile_name(game->current()->template_index)),-.125f,-.596f,.00335f,ink);
+      label(game->next()?U"预告 "+std::u32string(tile_name(game->next()->template_index)):U"无预告",.51f,-.596f,.00335f,ink);
+    }
+    if (!end) label(U"库存已空",0,.1f,.005f,ink);
+    for (int i=first;i<end;++i) {
+      const bool active=i==flow.deck_index();
+      rounded_panel(panel,x(i)-.20f,y(i)-.18f,.40f,.36f,.04f,aspect,active?pine:Color{.91f,.86f,.73f});
+      label(std::u32string(tile_name(items[i].first))+U" ×"+digits(items[i].second),x(i),y(i)-.117f,.00295f,active?parchment:ink);
+    }
+    label(U"方向键浏览     X 关闭     "+digits(first/12+1)+U" / "+digits(std::max(1,(int(items.size())+11)/12)),0,-.85f,.0038f,parchment);
+    upload(hud_gpu_,panel);
+    draw_mesh(hud_gpu_,false);
+    gl_.clear(GL_DEPTH_BUFFER_BIT);
+    gl_.enable(GL_DEPTH_TEST);
+    for (int i=first;i<end;++i) thumbnail(items[i].first,x(i),y(i)+.053f,.143f,width,height);
+    gl_.viewport(0,0,width,height);
+    return;
+  }
   if (state.screen==Screen::Normal && flow.page()==NormalPage::Saves) {
     auto label=[&](std::u32string_view text,float x,float y,float px,Color color) {
       sign_text(panel,title_glyphs_,text,x,y,px,aspect,color);
@@ -1225,15 +1297,18 @@ void Renderer::draw_menu(const AppState& state, const NormalFlow& flow, int widt
 #else
     label(asking?U"A 确认    B 取消":U"上下选择   A 打开   X 删除   B 返回",0,-.85f,.00385f,parchment);
 #endif
-  } else if (state.screen==Screen::Worlds) {
-    struct ThumbQuad { GLuint texture; float x, y, w, h; };
-    sign_text(panel,title_glyphs_,U"我的世界",-.694f,.842f,.0044f,aspect,parchment);
+  } else if (state.screen==Screen::Worlds || (state.screen==Screen::Normal && flow.page()==NormalPage::Maps)) {
+    const bool challenge=state.screen==Screen::Normal;
+    const int selection=challenge?flow.map_index():state.worlds_selection;
+    struct ThumbQuad { GLuint texture; float x, y, w, h, brightness; };
+    sign_text(panel,title_glyphs_,challenge?U"地图挑战":U"我的世界",-.694f,.842f,.0044f,aspect,parchment);
     rounded_panel(panel,-.92f,-.72f,1.84f,1.41f,.065f,aspect,parchment);
     auto label=[&](std::u32string_view text,float x,float y,float px,Color color) {
       sign_text(panel,title_glyphs_,text,x,y,px,aspect,color);
     };
-    const int total=static_cast<int>(state.worlds.size())+1;
-    const int first=(state.worlds_selection/4)*4;
+    const int total=int(state.worlds.size())+int(!challenge);
+    if (!total) label(U"请先在创造模式保存至少 30 块的地图",0,0,.0045f,ink);
+    const int first=(selection/4)*4;
     const float card_w=.82f, card_h=.56f;
     auto card_x=[](int slot){ return slot%2==0 ? -.88f : .06f; };
     auto card_y=[](int slot){ return slot/2==0 ? .05f : -.55f; };
@@ -1246,39 +1321,52 @@ void Renderer::draw_menu(const AppState& state, const NormalFlow& flow, int widt
     for (int i=first;i<std::min(total,first+4);++i) {
       const int slot=i-first;
       const float x=card_x(slot), y=card_y(slot);
-      const bool active=i==state.worlds_selection;
-      const Color panel_color=active?pine:Color{.95f,.92f,.82f};
-      const Color text_color=active?parchment:ink;
+      const bool active=i==selection;
+      const bool disabled=challenge && state.worlds[i].tiles<challenge_minimum;
+      const Color panel_color=disabled?Color{.78f,.78f,.74f}:active?pine:Color{.95f,.92f,.82f};
+      const Color text_color=active && !disabled?parchment:ink;
       rounded_panel(panel,x-.012f,y-.012f,card_w+.024f,card_h+.024f,.042f,aspect,
                     active?honey:Color{.76f,.69f,.54f});
       rounded_panel(panel,x,y,card_w,card_h,.034f,aspect,panel_color);
       const float cx=x+card_w*.5f;
-      if (i==0) {
+      if (!challenge && i==0) {
         const Color accent=active?honey:pine;
         append_box(panel,cx-.085f,y+.30f,.17f,.026f,accent);
         append_box(panel,cx-.013f,y+.17f,.026f,.286f,accent);
         label(U"新建世界",cx,y+.10f,.0045f,text_color);
         continue;
       }
-      const auto& entry=state.worlds[i-1];
-      const float th=.32f, tw=th*(4.f/3.f)/aspect;
+      const auto& entry=state.worlds[i-int(!challenge)];
+      const float th=challenge?.29f:.255f, tw=th*(4.f/3.f)/aspect;
       const float tx=x+(card_w-tw)*.5f, ty=y+card_h-.035f-th;
       rounded_panel(panel,tx-.008f,ty-.008f,tw+.016f,th+.016f,.028f,aspect,
                     active?Color{.17f,.29f,.29f}:Color{.80f,.84f,.72f});
       const GLuint tex=world_thumbnail_texture(entry);
-      if (tex) thumbs.push_back({tex,tx,ty,tw,th});
+      if (tex) thumbs.push_back({tex,tx,ty,tw,th,disabled?.58f:1.f});
       else if (!entry.error.empty())
         label(U"!",cx,ty+th*.5f-.028f,.007f,active?honey:Color{.61f,.20f,.10f});
       else
         label(U"空",cx,ty+th*.5f-.025f,.0045f,active?Color{.60f,.70f,.67f}:Color{.45f,.52f,.47f});
       const auto name=creative_world_name(entry.number);
-      label(name,cx,y+.170f,.0040f,text_color);
-      if (flow.stats(entry.number).locked()) label(U"锁定",x+.104f,y+.39f,.00345f,text_color);
+      label(name,cx,y+.194f,.0040f,text_color);
+      const auto records=flow.stats(entry.number);
+      if (!challenge && records.locked()) {
+        rounded_panel(panel,x+.071f,y+.462f,.066f,.094f,.032f,aspect,text_color);
+        rounded_panel(panel,x+.084f,y+.462f,.040f,.075f,.020f,aspect,panel_color);
+        rounded_panel(panel,x+.056f,y+.428f,.096f,.072f,.014f,aspect,text_color);
+        label(U"锁定",x+.104f,y+.36f,.00345f,text_color);
+      }
       if (!entry.error.empty()) {
         label(entry.error,cx,y+.088f,.00345f,active?Color{1,.74f,.62f}:Color{.61f,.20f,.10f});
       } else {
+        if (challenge) {
+          const bool small=entry.tiles<challenge_minimum;
+          label(small?U"地块不足 "+u32(entry.tiles)+U"/30":
+              u32(entry.tiles)+U" 块    "+(records.best<0?U"尚未挑战":U"最高 "+digits(records.best)),cx,y+.077f,.00355f,text_color);
+          continue;
+        }
         const auto info=U"地块 "+u32(entry.tiles);
-        label(info,cx,y+.086f,.00325f,text_color);
+        label(info,cx,y+.112f,.00325f,text_color);
         using namespace std::chrono;
         const auto stamp=system_clock::to_time_t(time_point_cast<system_clock::duration>(
             entry.time-decltype(entry.time)::clock::now()+system_clock::now()+milliseconds(500)));
@@ -1290,23 +1378,24 @@ void Renderer::draw_menu(const AppState& state, const NormalFlow& flow, int widt
                     active?Color{.82f,.86f,.80f}:Color{.35f,.42f,.39f});
       }
     }
-    if (state.worlds.size()>4) {
+    if (total>4) {
       const int pages=(total+3)/4;
       const int page=first/4+1;
       append_text(panel,std::to_string(page)+"/"+std::to_string(pages),.72f,.735f,.006f,pine);
     }
-    if (!state.creative_message.empty())
+    if (challenge) label(flow.message(),0,-.753f,.0034f,pine);
+    else if (!state.creative_message.empty())
       label(state.creative_message,0,-.755f,.00345f,Color{.61f,.20f,.10f});
     rounded_panel(panel,-.91f,-.925f,1.82f,.14f,.045f,aspect,pine);
 #ifdef _WIN32
-    label(U"方向键选择   ENTER 继续   X 管理   ESC 返回",0,-.85f,.00365f,parchment);
+    label(challenge?U"方向键选择   ENTER 详情   ESC 返回":U"ENTER 查看   X 管理   Y 挑战   ESC 返回",0,-.85f,.00365f,parchment);
 #else
-    label(U"方向键选择   A 继续   X 管理   B 返回",0,-.85f,.0038f,parchment);
+    label(challenge?U"方向键选择   A 详情   B 返回":U"A 查看   X 管理   Y 挑战   B 返回",0,-.85f,.0038f,parchment);
 #endif
     upload(hud_gpu_,panel);
     draw_mesh(hud_gpu_,false);
     for (const auto& thumb : thumbs)
-      draw_texture_quad(thumb.texture,thumb.x,thumb.y,thumb.w,thumb.h);
+      draw_texture_quad(thumb.texture,thumb.x,thumb.y,thumb.w,thumb.h,thumb.brightness);
     gl_.enable(GL_DEPTH_TEST);
     return;
   } else if (layer==MenuLayer::Main) {
@@ -1315,6 +1404,11 @@ void Renderer::draw_menu(const AppState& state, const NormalFlow& flow, int widt
   } else {
     sign_text(panel,title_glyphs_,layer==MenuLayer::Roof?U"游戏设置":layer==MenuLayer::Lawn?U"创造模式":U"普通模式",
               -.694f,.842f,.0044f,aspect,parchment);
+    if (layer==MenuLayer::Seed && flow.world()) {
+      const int high=flow.stats(flow.world(),flow.seed_value()).seed_best;
+      rounded_panel(panel,-.79f,-.54f,.75f,.15f,.035f,aspect,pine);
+      sign_text(panel,title_glyphs_,high<0?U"该种子暂无纪录":U"种子最高 "+digits(high),-.415f,-.455f,.004f,aspect,parchment);
+    }
     hang_signs(panel,title_glyphs_,menu_,layer,item,flow,mvp,aspect,
                state.can_continue_creative(),state.developer_mode);
   }
@@ -1338,7 +1432,7 @@ void Renderer::draw(const AppState& state, const NormalFlow& flow, const Camera&
   gl_.uniform3(terrain_light_dir_, .4f, .9f, .3f);
   gl_.uniform3(terrain_light_color_, 1, 1, 1);
   gl_.uniform1(terrain_light_intensity_, 1);
-  if (state.screen!=Screen::Normal || flow.choosing_game()) {
+  if (state.screen!=Screen::Normal || flow.choosing_game() || flow.deck_open()) {
     cached_draw_count_=-1;
     if (pause_signs_.opening()>0) pause_signs_={};
     draw_menu(state,flow,width,height,seconds,entrance,music);
@@ -1431,7 +1525,7 @@ GLuint Renderer::world_thumbnail_texture(const CreativeMapEntry& entry) {
   return cached.texture;
 }
 
-void Renderer::draw_texture_quad(GLuint texture,float x,float y,float width,float height) {
+void Renderer::draw_texture_quad(GLuint texture,float x,float y,float width,float height,float brightness) {
   if (!texture || width<=0 || height<=0) return;
   TerrainMesh quad;
   const float xs[]={x,x+width,x,x+width};
@@ -1439,7 +1533,7 @@ void Renderer::draw_texture_quad(GLuint texture,float x,float y,float width,floa
   const float us[]={0,1,0,1};
   const float vs[]={0,0,1,1};
   for (int i=0;i<4;++i)
-    quad.vertices.push_back({{xs[i],ys[i],0},{us[i],vs[i]},{0,1,0},{1,1,1}});
+    quad.vertices.push_back({{xs[i],ys[i],0},{us[i],vs[i]},{0,1,0},{brightness,brightness,brightness}});
   quad.indices[4]={0,1,2,1,3,2};
   upload(thumb_gpu_,quad);
   gl_.uniform1(terrain_unlit_,1);
@@ -2168,7 +2262,7 @@ void Renderer::draw_normal(const NormalFlow& flow, const Camera& source, int wid
   const bool finished = flow.page() == NormalPage::Finished;
   const float extra = finished && !game->discoveries().empty()
       ? .10f + .092f*((game->discoveries().size()+1)/2) : 0.f;
-  if (finished) rounded_panel(hud,-.48f,-.56f-extra/2,.96f,1.01f+extra,.055f,aspect,parchment);
+  if (finished && !game->world()) rounded_panel(hud,-.48f,-.56f-extra/2,.96f,1.01f+extra,.055f,aspect,parchment);
   auto centered_text = [&](const std::string& label, float y, float pixel, Color color) {
     append_text(hud,label,-.5f*(6*label.size()-1)*pixel,y,pixel,color);
   };
@@ -2219,11 +2313,43 @@ void Renderer::draw_normal(const NormalFlow& flow, const Camera& source, int wid
     rounded_panel(hud,-.936f,.772f,.48f,.14f,.04f,aspect,pine);
     sign_text(hud,title_glyphs_,U"游戏暂停",-.694f,.842f,.0044f,aspect,parchment);
     hang_signs(hud,title_glyphs_,pause_signs_,MenuLayer::Pause,flow.pause_selection(),flow,mvp,aspect);
+    if (game->world()) {
+      const auto records=flow.stats(game->world(),game->seed());
+      rounded_panel(hud,.125f,.265f,.8f,.55f,.054f,aspect,parchment);
+      sign_text(hud,title_glyphs_,U"挑战 "+creative_world_name(game->world()),.525f,.69f,.0047f,aspect,ink);
+      sign_text(hud,title_glyphs_,U"地图最高  "+record_label(records.best),.525f,.518f,.004f,aspect,ink);
+      sign_text(hud,title_glyphs_,U"种子最高  "+record_label(records.seed_best),.525f,.366f,.004f,aspect,ink);
+    }
     std::ostringstream seed;
     seed << "SEED " << std::setw(8) << std::setfill('0') << game->seed()
          << "   RULES " << normal_rules_version;
     rounded_panel(hud,.21f,-.925f,.745f,.125f,.038f,aspect,parchment);
     append_text(hud,seed.str(),.248f,-.884f,.0049f,ink);
+  } else if (finished && game->world()) {
+    rounded_panel(hud,-.81f,-.79f,1.62f,1.62f,.065f,aspect,parchment);
+    auto label=[&](std::u32string_view text,float x,float y,float px,Color c) {
+      sign_text(hud,title_glyphs_,text,x,y,px,aspect,c);
+    };
+    const auto current=flow.stats(game->world(),game->seed());
+    const auto& old=flow.previous();
+    label(creative_world_name(game->world())+U"    种子 "+seed_label(game->seed()),0,.685f,.0044f,pine);
+    rounded_panel(hud,-.74f,.25f,1.48f,.33f,.05f,aspect,pine);
+    const bool saved=flow.message()==U"已保存";
+    label(!saved?U"终局未保存":game->score()>old.best?U"地图新纪录":
+          game->score()>old.seed_best?U"种子新纪录":U"挑战完成",-.34f,.425f,.0047f,gold);
+    label(digits(game->score()),.34f,.429f,.008f,parchment);
+    label(U"地图最高 "+record_label(current.best),-.365f,.123f,.004f,ink);
+    label(U"种子最高 "+record_label(current.seed_best),.365f,.123f,.004f,ink);
+    const int placed=int(game->board().size())-1;
+    const auto tenths=(10LL*game->score()+placed/2)/placed;
+    label(U"完美拼接 "+digits(game->perfects())+U"    任务 "+digits(game->completed_total())+
+          U"    每块均分 "+digits(tenths/10)+U"."+digits(tenths%10),0,-.038f,.00385f,ink);
+    const char32_t* actions[]={U"同种子再挑战",U"重新洗牌",U"返回地图列表"};
+    for (int i=0;i<3;++i) {
+      const float y=-.232f-.205f*i;
+      if (flow.option()==i) rounded_panel(hud,-.44f,y-.087f,.88f,.174f,.035f,aspect,pine);
+      label(actions[i],0,y+.01f,.0044f,flow.option()==i?parchment:ink);
+    }
   } else if (finished) {
     const auto first = hud.vertices.size();
     append_text(hud,"FINAL SCORE",-.231f,.30f,.007f,ink);
@@ -2246,7 +2372,7 @@ void Renderer::draw_normal(const NormalFlow& flow, const Camera& source, int wid
     dialog_button("BACK",-.445f-extra,true);
     for (auto i=first; i<hud.vertices.size(); ++i) hud.vertices[i].position[1]+=extra/2;
   }
-  if (!flow.message().empty() && (paused || finished || flow.message()==U"保存失败")) {
+  if (!(finished && game->world()) && !flow.message().empty() && (paused || finished || flow.message()==U"保存失败")) {
     rounded_panel(hud,-.74f,-.715f,.72f,.133f,.04f,aspect,pine);
     sign_text(hud,title_glyphs_,flow.message(),-.38f,-.645f,.0041f,aspect,parchment);
   }

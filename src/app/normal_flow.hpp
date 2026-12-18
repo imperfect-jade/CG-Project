@@ -1,6 +1,7 @@
 #pragma once
 
 #include "io/normal_save.hpp"
+#include "io/creative_map.hpp"
 #include "io/player_profile.hpp"
 
 #include <array>
@@ -9,7 +10,7 @@
 #include <optional>
 #include <string>
 
-enum class NormalPage { Entry, SeedEntry, Playing, Paused, Finished, Saves, Review };
+enum class NormalPage { Entry, NewGame, Maps, Detail, SeedEntry, Playing, Paused, Finished, Saves, Review };
 
 struct ChallengeStats {
   int active=0, finished=0, best=-1, seed_best=-1;
@@ -30,9 +31,25 @@ class NormalFlow {
   void enter();
   NormalPage page() const { return page_; }
   bool choosing_game() const {
-    return page_==NormalPage::Saves || page_==NormalPage::Entry || page_==NormalPage::SeedEntry;
+    return page_==NormalPage::NewGame || page_==NormalPage::Maps || page_==NormalPage::Detail ||
+           page_==NormalPage::Saves || page_==NormalPage::Entry || page_==NormalPage::SeedEntry;
   }
   bool can_continue() const;
+  int world() const { return game_?game_->world():world_; }
+  int option() const { return option_; }
+  int map_index() const { return map_index_; }
+  bool deck_open() const { return deck_open_; }
+  int deck_index() const { return deck_index_; }
+  const auto& inventory() const { return inventory_; }
+  const auto& snapshot() const { return snapshot_; }
+  const auto& previous() const { return previous_; }
+  void maps(int index=0);
+  void select_map(int steps,int count);
+  void choose_map(const CreativeMapEntry&);
+  void toggle_deck();
+  void move_deck(int steps);
+  void finish_confirm(std::uint32_t seed);
+  std::uint32_t seed_value() const;
   int entry_count() const { return can_continue() ? 4 : 3; }
   const auto& saves() const { return saves_; }
   int selected() const { return selected_; }
@@ -86,6 +103,11 @@ class NormalFlow {
   int pause_selection_ = 0;
   std::array<int, 8> seed_digits_{};
   int seed_digit_index_ = 0;
+  int world_=0,option_=0,map_index_=0,deck_index_=0;
+  bool deck_open_=false;
+  DeckSnapshot snapshot_;
+  std::vector<std::pair<int,int>> inventory_;
+  ChallengeStats previous_;
   void start_game(std::uint32_t seed);
   void capture_view(const Camera&);
   void mark_saved();

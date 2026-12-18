@@ -133,6 +133,8 @@ void NormalFlow::advance_notice(float seconds) {
 
 void NormalFlow::enter() {
   game_.reset();
+  world_=option_=map_index_=0;
+  deck_open_=false;
   slot_.clear();
   dirty_=false;
   prompt_=Prompt::None;
@@ -141,12 +143,73 @@ void NormalFlow::enter() {
   entry_selection_ = 0;
 }
 
+void NormalFlow::maps(int index) {
+  enter();
+  entry_selection_=entry_count()-2;
+  map_index_=index;
+  page_=NormalPage::Maps;
+}
+
+void NormalFlow::select_map(int step,int count) {
+  if (count) map_index_=(map_index_+step%count+count)%count;
+  message_={};
+}
+
+void NormalFlow::choose_map(const CreativeMapEntry& entry) {
+  message_=entry.error;
+  if (!message_.empty()) return;
+  if (entry.tiles<challenge_minimum) { message_=U"至少需要 30 块地"; return; }
+  message_=load_deck_snapshot(entry.path,snapshot_);
+  if (!message_.empty()) return;
+  if (snapshot_.total()<challenge_minimum) { message_=U"至少需要 30 块地"; return; }
+  world_=entry.number;
+  option_=0;
+  page_=NormalPage::Detail;
+}
+
+void NormalFlow::toggle_deck() {
+  if (deck_open_) { deck_open_=false; return; }
+  if (page_!=NormalPage::Detail && !(page_==NormalPage::Playing && game_->world())) return;
+  const auto deck=game_?game_->deck(true):snapshot_;
+  inventory_.clear();
+  for (int i=0;i<deck_template_count;++i)
+    if (deck.counts[i]) inventory_.emplace_back(i,deck.counts[i]);
+  deck_index_=0;
+  deck_open_=true;
+}
+
+void NormalFlow::move_deck(int steps) {
+  const int count=int(inventory_.size());
+  if (count) deck_index_=(deck_index_+steps%count+count)%count;
+}
+
+void NormalFlow::finish_confirm(std::uint32_t seed) {
+  if (!game_->world()) { back(); return; }
+  if (option_==2) { maps(map_index_); return; }
+  world_=game_->world();
+  snapshot_=game_->deck();
+  start_game(option_==0?game_->seed():seed);
+}
+
 void NormalFlow::entry_move(int steps) {
+  if (page_!=NormalPage::Entry) {
+    const int n=page_==NormalPage::NewGame || (page_==NormalPage::Detail && stats(world_).best<0)?2:3;
+    option_=(option_+steps+n)%n;
+    return;
+  }
   const int count = entry_count();
   entry_selection_ = (entry_selection_ + steps + count) % count;
 }
 
 void NormalFlow::entry_confirm(std::uint32_t auto_seed) {
+  if (page_==NormalPage::NewGame || page_==NormalPage::Detail) {
+    if (option_==1) {
+      seed_digits_={};
+      seed_digit_index_=0;
+      page_=NormalPage::SeedEntry;
+    } else start_game(option_==2?stats(world_).best_seed:auto_seed);
+    return;
+  }
   const int choice = entry_selection_ - (can_continue() ? 1 : 0);
   if (choice < 0) {
     for (int i=0;i<int(saves_.size());++i)
@@ -155,11 +218,10 @@ void NormalFlow::entry_confirm(std::uint32_t auto_seed) {
     selected_=0;
     page_=NormalPage::Saves;
   } else if (choice == 0) {
-    start_game(auto_seed);
+    option_=0;
+    page_=NormalPage::NewGame;
   } else {
-    seed_digits_ = {};
-    seed_digit_index_ = 0;
-    page_ = NormalPage::SeedEntry;
+    maps();
   }
 }
 
@@ -177,17 +239,23 @@ void NormalFlow::seed_change_digit(int steps) {
   seed_digits_[seed_digit_index_] = (seed_digits_[seed_digit_index_] + steps + 10) % 10;
 }
 
-void NormalFlow::seed_confirm() {
+std::uint32_t NormalFlow::seed_value() const {
   std::uint32_t seed=0;
   for (int digit : seed_digits_) seed=seed*10+digit;
-  start_game(seed);
+  return seed;
 }
 
+void NormalFlow::seed_confirm() { start_game(seed_value()); }
+
 void NormalFlow::start_game(std::uint32_t seed) {
+  slot_.clear();
+  message_={};
+  option_=0;
   camera_={};
   dirty_=true;
   game_.emplace();
-  game_->new_game(seed,profile_);
+  if (world_) game_->challenge(world_,snapshot_,seed);
+  else game_->new_game(seed,profile_);
   notice_index_ = 0;
   notice_time_ = 0;
   page_ = NormalPage::Playing;
@@ -234,6 +302,12 @@ void NormalFlow::capture_view(const Camera& camera) {
 }
 
 void NormalFlow::back(const Camera& camera) {
+  if (deck_open_) { deck_open_=false; return; }
+  if (page_==NormalPage::Detail) { maps(map_index_); return; }
+  if (page_==NormalPage::NewGame || page_==NormalPage::Maps) {
+    page_=NormalPage::Entry; message_={}; return;
+  }
+  if (page_==NormalPage::Finished && game_->world()) { maps(map_index_); return; }
   if (asking()) { prompt_=Prompt::None; message_={}; return; }
   if (page_==NormalPage::Review) {
     game_.reset();
@@ -247,7 +321,7 @@ void NormalFlow::back(const Camera& camera) {
   }
   if (page_ == NormalPage::Finished) {
     enter();
-  } else if (page_ == NormalPage::SeedEntry) enter();
+  } else if (page_ == NormalPage::SeedEntry) page_=world_?NormalPage::Detail:NormalPage::NewGame;
   else if (page_ == NormalPage::Playing) {
     capture_view(camera);
     message_={};
@@ -262,6 +336,7 @@ bool NormalFlow::place(const Camera& camera) {
   if (!game_->place()) return false;
   camera_=camera;
   dirty_=true;
+  if (game_->world() && !game_->current()) previous_=stats(game_->world(),game_->seed());
   const bool saved=(!game_->current() || before!=game_->discoveries().size()) && save();
   if (game_->world()) {
     if (!game_->current()) page_=NormalPage::Finished;

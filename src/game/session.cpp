@@ -91,6 +91,7 @@ Tile GameSession::draw_fixed() {
   const int id=order_[draw_count_];
   Tile tile{tile_definition(id).edges,id};
   if (draw_count_<next_quest_draw_ || active_quest_count()>=max_active_quests) return tile;
+  if (std::all_of(tile.edges.begin(),tile.edges.end(),[](char c){ return c=='G'; })) return tile;
   const auto regions=analyze_regions(board_);
   std::string targets;
   int limits[3]{};
@@ -108,7 +109,10 @@ Tile GameSession::draw_fixed() {
       targets+=terrain;
     }
   }
-  if (targets.empty()) return tile;
+  if (targets.empty()) {
+    next_quest_draw_=draw_count_+4+roll(3);
+    return tile;
+  }
   const int pick=roll(int(targets.size()));
   const char terrain=targets[pick];
   const auto kind=roll(10)<7?QuestKind::Minimum:QuestKind::Exact;

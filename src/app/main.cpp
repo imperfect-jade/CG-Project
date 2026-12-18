@@ -162,14 +162,13 @@ int main(int argc, char** argv) {
       if (before != Screen::Normal && state.screen == Screen::Normal) enter_normal();
       return;
     }
-    const bool choosing=flow.choosing_game();
-    if (flow.page() == NormalPage::Entry) {
-      std::uint32_t seed = 0;
-      if (flow.entry_selection() == (flow.can_continue() ? 1 : 0)) {
-        std::random_device source;
-        seed = source() % 100000000U;
-      }
-      flow.entry_confirm(seed);
+    if (flow.deck_open()) return;
+    const bool choosing=flow.choosing_game() || flow.page()==NormalPage::Finished;
+    auto random_seed=[] { return std::random_device{}()%100000000U; };
+    if (flow.page()==NormalPage::Maps) {
+      if (!state.worlds.empty()) flow.choose_map(state.worlds[flow.map_index()]);
+    } else if (flow.page()==NormalPage::Entry || flow.page()==NormalPage::NewGame || flow.page()==NormalPage::Detail) {
+      flow.entry_confirm(flow.page()!=NormalPage::Entry && flow.option()==0 ? random_seed():0);
     } else if (flow.page()==NormalPage::Saves) {
       flow.confirm_save();
     } else if (flow.page() == NormalPage::SeedEntry) {
@@ -179,7 +178,7 @@ int main(int argc, char** argv) {
     }
     else if (flow.page() == NormalPage::Paused) {
       if (flow.pause_confirm()) state.apply(Action::Back,{},&camera);
-    } else if (flow.page()==NormalPage::Finished) flow.back();
+    } else if (flow.page()==NormalPage::Finished) flow.finish_confirm(flow.option()==1?random_seed():0);
     if (choosing && flow.viewing()) {
       camera=flow.camera();
       award_time=0;
@@ -193,10 +192,19 @@ int main(int argc, char** argv) {
   auto library = [&] {
     if (state.screen==Screen::Editor) state.editor.open_library();
     else if (state.screen==Screen::Worlds) state.request_world_manage();
-    else if (state.screen==Screen::Normal) flow.request_delete();
+    else if (state.screen==Screen::Normal) {
+      if (flow.page()==NormalPage::Saves) flow.request_delete();
+      else flow.toggle_deck();
+    }
   };
   auto toggle_overlay = [&] {
-    if (state.screen==Screen::Editor) state.editor.open_tools();
+    if (state.screen==Screen::Worlds && state.world_prompt==WorldPrompt::None && state.worlds_selection>0) {
+      state.screen=Screen::Normal;
+      state.selection=0;
+      enter_normal();
+      flow.maps(state.worlds_selection-1);
+      flow.choose_map(state.worlds[flow.map_index()]);
+    } else if (state.screen==Screen::Editor) state.editor.open_tools();
     else if (state.screen == Screen::Normal && flow.page() == NormalPage::Playing)
       flow.game()->toggle_task_highlight();
   };
@@ -246,6 +254,9 @@ int main(int argc, char** argv) {
       return;
     }
     switch (flow.page()) {
+      case NormalPage::Maps: flow.select_map(horizontal?horizontal:-2*vertical,int(state.worlds.size())); break;
+      case NormalPage::Detail:
+      case NormalPage::NewGame:
       case NormalPage::Entry: if (vertical) flow.entry_move(vertical > 0 ? -1 : 1); break;
       case NormalPage::SeedEntry:
         if (horizontal) flow.seed_move_digit(horizontal);
@@ -258,7 +269,7 @@ int main(int argc, char** argv) {
       case NormalPage::Review: break;
       case NormalPage::Paused: if (vertical) flow.pause_move(vertical > 0 ? -1 : 1); break;
       case NormalPage::Playing:
-      case NormalPage::Finished: break;
+      case NormalPage::Finished: if (vertical && flow.game()->world()) flow.entry_move(-vertical); break;
     }
   };
   Uint32 last_tick = SDL_GetTicks();
@@ -317,6 +328,17 @@ int main(int argc, char** argv) {
         if (event.type==SDL_CONTROLLERBUTTONDOWN &&
             (event.cbutton.button==SDL_CONTROLLER_BUTTON_A ||
              event.cbutton.button==SDL_CONTROLLER_BUTTON_B)) entrance={};
+        continue;
+      }
+      if (state.screen==Screen::Normal && flow.deck_open()) {
+        const auto key=event.type==SDL_KEYDOWN && !event.key.repeat?event.key.keysym.sym:SDLK_UNKNOWN;
+        const int btn=event.type==SDL_CONTROLLERBUTTONDOWN?event.cbutton.button:-1;
+        if (key==SDLK_ESCAPE || key==SDLK_x || btn==(trimui_buttons?SDL_CONTROLLER_BUTTON_A:SDL_CONTROLLER_BUTTON_B)
+            || btn==(trimui_buttons?SDL_CONTROLLER_BUTTON_Y:SDL_CONTROLLER_BUTTON_X)) flow.toggle_deck();
+        else if (key==SDLK_LEFT || btn==SDL_CONTROLLER_BUTTON_DPAD_LEFT) flow.move_deck(-1);
+        else if (key==SDLK_RIGHT || btn==SDL_CONTROLLER_BUTTON_DPAD_RIGHT) flow.move_deck(1);
+        else if (key==SDLK_UP || btn==SDL_CONTROLLER_BUTTON_DPAD_UP) flow.move_deck(-4);
+        else if (key==SDLK_DOWN || btn==SDL_CONTROLLER_BUTTON_DPAD_DOWN) flow.move_deck(4);
         continue;
       }
       if (state.screen==Screen::Editor && state.editor.photo_mode) {
@@ -440,7 +462,7 @@ int main(int argc, char** argv) {
     entrance.advance(seconds);
     award_time = std::fmax(0.0f, award_time - seconds);
     const bool editing = state.screen == Screen::Editor && state.editor.can_move_cursor();
-    if (editing || (!entrance.active() && state.screen == Screen::Normal && flow.viewing())) {
+    if (editing || (!flow.deck_open() && !entrance.active() && state.screen == Screen::Normal && flow.viewing())) {
       if (!editing && flow.page()==NormalPage::Playing) flow.advance_notice(seconds);
       const Uint8* keys = SDL_GetKeyboardState(nullptr);
       auto held = [&](SDL_Scancode key, SDL_GameControllerButton button) {
@@ -562,7 +584,7 @@ int main(int argc, char** argv) {
     if (smoke) {
       ++frames;
       if (frames == 1) confirm();
-      if (frames == 2) { flow.entry_confirm(12345678); entrance.time=0; }
+      if (frames == 2) { flow.entry_confirm(0); flow.entry_confirm(12345678); entrance.time=0; }
       // Sample the window, rising camera and HUD before exercising placement.
       if (frames == 3) entrance.time=.9f;
       if (frames == 4) entrance.time=1.6f;

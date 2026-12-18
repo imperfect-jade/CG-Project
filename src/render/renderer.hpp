@@ -129,7 +129,7 @@ class Renderer {
   struct CachedThumbnail { GLuint texture=0; std::filesystem::file_time_type time{}; };
   std::map<std::string,CachedThumbnail> world_thumbnails_;
   GLuint world_thumbnail_texture(const CreativeMapEntry&);
-  void draw_texture_quad(GLuint texture,float x,float y,float width,float height);
+  void draw_texture_quad(GLuint texture,float x,float y,float width,float height,float brightness=1.f);
   GpuMesh thumb_gpu_;
   void thumbnail(int id,float x,float y,float size,int width,int height);
   unsigned cached_revision_ = 0;

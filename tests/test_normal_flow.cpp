@@ -7,6 +7,7 @@ int main() {
   flow.enter();
   assert(flow.choosing_game());
   assert(flow.page() == NormalPage::Entry && flow.entry_count() == 3);
+  flow.entry_confirm(0);
   flow.entry_confirm(12345678);
   assert(!flow.choosing_game());
   assert(flow.page() == NormalPage::Playing);
@@ -23,6 +24,8 @@ int main() {
   assert(!flow.game() && !flow.asking() && !flow.can_continue());
   flow.enter();
   assert(flow.entry_count()==3);
+  flow.entry_confirm(0);
+  assert(flow.page()==NormalPage::NewGame);
   flow.entry_move(1);
   flow.entry_confirm(99);
   assert(flow.page() == NormalPage::SeedEntry);
@@ -38,6 +41,8 @@ int main() {
   assert(flow.page()==NormalPage::Playing && flow.game()->seed()==1000000);
   assert(flow.game()->remaining()==20 && !flow.asking());
   flow.enter();
+  flow.entry_confirm(0);
+  assert(flow.page()==NormalPage::NewGame);
   flow.entry_move(1);
   flow.entry_confirm(0);
   flow.seed_confirm();
@@ -46,6 +51,7 @@ int main() {
   // In rule v5 this seed earns more tiles on the final placement in a straight line.
   NormalFlow rewarded;
   rewarded.enter();
+  rewarded.entry_confirm(0);
   rewarded.entry_confirm(4261);
   do {
     assert(rewarded.place());

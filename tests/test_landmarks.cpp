@@ -53,6 +53,7 @@ int main() {
   assert(save_profile(path,profile));
   NormalFlow flow;
   flow.open_profile(path);
+  flow.entry_confirm(0);
   flow.entry_confirm(seed);
   assert(flow.place() && !flow.profile_error());
   assert(flow.notice()->name==U"旅行者营地");
@@ -62,6 +63,7 @@ int main() {
   assert(!flow.notice());
   NormalFlow restart;
   restart.open_profile(path);
+  restart.entry_confirm(0);
   restart.entry_confirm(seed);
   assert(restart.game()->opening_profile().unlocked==flow.game()->profile().unlocked);
   assert(restart.place() && !restart.notice());
@@ -70,6 +72,7 @@ int main() {
   while (restart.page()==NormalPage::Playing) assert(restart.place());
   restart.back();
   assert(restart.entry_count()==3 && !restart.game());
+  restart.entry_confirm(0);
   restart.entry_confirm(seed);
   assert(restart.game()->opening_profile().placements>201);
   std::ofstream(path)<<"HEXHAVEN-1\n0 0 0 1\n";
