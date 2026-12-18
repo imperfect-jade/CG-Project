@@ -48,7 +48,7 @@ bool NormalFlow::can_continue() const {
   });
 }
 
-bool NormalFlow::save() {
+bool NormalFlow::save(bool manual) {
   if (folder_.empty()) return false;
   auto path=slot_;
   if (path.empty()) {
@@ -56,7 +56,9 @@ bool NormalFlow::save() {
     std::error_code ec;
     do { path=folder_/(std::to_string(id++)+".hh"); } while (fs::exists(path,ec));
   }
-  if (!NormalSave::write(path,*game_,camera_)) { message_=U"保存失败"; return false; }
+  const bool checkpoint=!manual && autosave_time_<0 && game_->current();
+  if (!NormalSave::write(path,*game_,camera_,checkpoint)) { message_=U"保存失败"; return false; }
+  if (manual && autosave_time_<0) autosave_time_=0;
   slot_=path;
   mark_saved();
   message_=U"已保存";
@@ -74,6 +76,8 @@ void NormalFlow::load(int index) {
   if (!message_.empty()) { page_=NormalPage::Saves; selected_=index; return; }
   game_=std::move(restored);
   slot_=entry.path;
+  autosave_time_=entry.checkpoint?-1.f:0.f;
+  saved_notice_=0;
   camera_=view;
   mark_saved();
   notice_index_=game_->discoveries().size();
@@ -249,6 +253,8 @@ void NormalFlow::seed_confirm() { start_game(seed_value()); }
 
 void NormalFlow::start_game(std::uint32_t seed) {
   slot_.clear();
+  autosave_time_=-1.f;
+  saved_notice_=0;
   message_={};
   option_=0;
   camera_={};
@@ -270,12 +276,12 @@ void NormalFlow::pause_move(int steps) {
 bool NormalFlow::pause_confirm() {
   if (asking()) {
     if (choice_==2) { back(); return false; }
-    if (choice_==0 && !save()) return false;
+    if (choice_==0 && !save(true)) return false;
   } else if (pause_selection_==0) {
     page_=NormalPage::Playing;
     return false;
   } else if (pause_selection_==1) {
-    save();
+    save(true);
     return false;
   } else if (pause_selection_==2) {
     book.page=game_->world()?6:0;
@@ -287,6 +293,18 @@ bool NormalFlow::pause_confirm() {
     return false;
   }
   enter();
+  return true;
+}
+
+bool NormalFlow::tick_autosave(float seconds,const Camera& camera) {
+  if (page_!=NormalPage::Playing || deck_open_ || autosave_time_<0) return false;
+  if (saved_notice_>0) saved_notice_-=seconds;
+  autosave_time_+=seconds;
+  if (autosave_time_<180.f) return false;
+  autosave_time_=0;
+  capture_view(camera);
+  if (!dirty_ || !save(false)) return false;
+  saved_notice_=2.f;
   return true;
 }
 
@@ -328,6 +346,7 @@ void NormalFlow::back(const Camera& camera) {
   } else if (page_ == NormalPage::SeedEntry) page_=world_?NormalPage::Detail:NormalPage::NewGame;
   else if (page_ == NormalPage::Playing) {
     capture_view(camera);
+    saved_notice_=0;
     message_={};
     page_ = NormalPage::Paused;
     pause_selection_ = 0;
@@ -341,7 +360,7 @@ bool NormalFlow::place(const Camera& camera) {
   camera_=camera;
   dirty_=true;
   if (game_->world() && !game_->current()) previous_=stats(game_->world(),game_->seed());
-  const bool saved=(!game_->current() || before!=game_->discoveries().size()) && save();
+  const bool saved=(!game_->current() || before!=game_->discoveries().size()) && save(false);
   if (game_->world()) {
     if (!game_->current()) page_=NormalPage::Finished;
     return true;

@@ -237,7 +237,7 @@ bool AppState::delete_world(int index) {
 }
 
 void AppState::tick_creative(float seconds, const Camera& camera) {
-  if (screen != Screen::Editor || read_only) return;
+  if (screen != Screen::Editor || read_only || current_world_path.empty() || editor.book.open()) return;
   autosave_time += seconds;
   if (autosave_time < 180.f) return;
   autosave_time = 0.f;

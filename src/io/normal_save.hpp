@@ -10,11 +10,12 @@ struct SaveEntry {
   int world=0;
   int score=0, turns=0;
   bool finished=false;
+  bool checkpoint=false;
   std::u32string_view error;
 };
 
 struct NormalSave {
   static std::vector<SaveEntry> list(const std::filesystem::path&, std::error_code&);
-  static bool write(const std::filesystem::path&, const GameSession&, const Camera&);
+  static bool write(const std::filesystem::path&, const GameSession&, const Camera&, bool checkpoint=false);
   static std::u32string_view read(const std::filesystem::path&, GameSession&, Camera&, const PlayerProfile&, int counted=0);
 };

@@ -80,12 +80,16 @@ class NormalFlow {
   void seed_confirm();
   void pause_move(int steps);
   bool pause_confirm();
+  bool tick_autosave(float seconds,const Camera& camera);
+  bool autosaved() const { return saved_notice_>0; }
   void back(const Camera& camera={});
   bool place(const Camera& camera={});
 
  private:
   bool refresh();
-  bool save();
+  bool save(bool manual);
+  float autosave_time_=-1.f;
+  float saved_notice_=0;
   void load(int index);
   std::filesystem::path folder_,slot_;
   std::vector<SaveEntry> saves_;

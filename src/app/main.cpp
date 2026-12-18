@@ -546,6 +546,8 @@ int main(int argc, char** argv) {
         }
       } else { cursor_held = false; cursor_repeat = 0.0f; }
     }
+    const bool normal_saved=state.screen==Screen::Normal && !entrance.active() &&
+                            flow.tick_autosave(seconds,camera);
     if (hint_visible()) {
       const bool normal=state.screen==Screen::Normal;
       if (camera.target!=old_camera.target) tutorial.advance(Tutorial::Pan);
@@ -589,7 +591,7 @@ int main(int argc, char** argv) {
         if (confirmed) stats.actions+="confirm ";
         if (stats.tiles>old_tiles) stats.actions+="place ";
       }
-      if (state.creative_saves!=saves_before_tick) stats.actions+="autosave ";
+      if (normal_saved || state.creative_saves!=saves_before_tick) stats.actions+="autosave ";
       stats.update_ms=now()-start-stats.log_ms;
     }
     const double render_start=perf.active ? now() : 0;

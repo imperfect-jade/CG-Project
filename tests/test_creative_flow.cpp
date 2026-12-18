@@ -28,6 +28,9 @@ int main() {
   // Edits make the map dirty until it is saved.
   assert(state.editor.place());
   assert(state.creative_dirty(camera));
+  state.tick_creative(200.f,camera);
+  assert(state.creative_saves==0 && !fs::exists(creative_world_path(folder,1)));
+  state.tick_creative(150.f,camera);
   assert(state.save_world(camera));
   assert(!state.creative_dirty(camera));
   assert(state.creative_saves == 1);

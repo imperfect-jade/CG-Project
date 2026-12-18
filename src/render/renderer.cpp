@@ -1054,17 +1054,6 @@ static std::u32string digits(int value) {
 }
 
 namespace {
-#ifdef _WIN32
-constexpr auto pan_tip=U"WASD 平移视角";
-constexpr auto move_tip=U"IJKL 移动光标";
-constexpr auto rotate_tip=U"Q / E 旋转地块";
-constexpr auto place_tip=U"ENTER 放置地块";
-constexpr auto slot_tip=U"数字 1 到 7 切换快捷栏";
-constexpr auto pause_tip=U"ESC 暂停，查看游戏指南";
-constexpr auto skip_tip=U"TAB 跳过";
-constexpr auto close_tip=U"方向键翻页     ESC 返回";
-constexpr auto photo_tip=U"摄影时按 F12 截图";
-#else
 constexpr auto pan_tip=U"左摇杆平移视角";
 constexpr auto move_tip=U"右摇杆移动光标";
 constexpr auto rotate_tip=U"L1 / R1 旋转地块";
@@ -1074,7 +1063,6 @@ constexpr auto pause_tip=U"B 暂停，查看游戏指南";
 constexpr auto skip_tip=U"START 跳过";
 constexpr auto close_tip=U"方向键翻页     B 返回";
 constexpr auto photo_tip=U"摄影时按 A 截图";
-#endif
 
 struct Chapter {
   const char32_t* name;
@@ -1089,16 +1077,16 @@ constexpr Chapter normal_pages[]={
   {U"河流与湖泊",19,{U"河口优先接河，再自动接湖",U"旋转可切换可用的湖口",U"棋盘预览就是落子后的形状",U"河流和湖泊共享水域成长",U"每块在同一区域只算一次"}},
   {U"稀有地标",16,{U"普通随机局可以解锁地标",U"有些目标需在一局内达成",U"有些会跨对局累计",U"首次解锁会送出对应地块",U"主菜单的收藏图鉴提供线索"}},
   {U"地图挑战",17,{U"从至少 30 块的世界取牌",U"按种子洗牌，首块自动居中",U"X 查看库存，当前与预告另列",U"每块补牌折算为 30 分",U"挑战不累计永久成就"}},
-  {U"存档与结算",6,{pause_tip,U"保存对局会更新本局进度",U"继续游戏读取最近的未完对局",U"放完最后一块后自动保存",U"在我的对局中回顾终局"}}
+  {U"存档与结算",6,{pause_tip,U"首次手动保存后开启定时保存",U"每 3 分钟保存一次修改",U"放完最后一块后自动保存",U"在我的对局中回顾终局"}}
 };
 constexpr Chapter creative_pages[]={
   {U"基础操作",10,{pan_tip,move_tip,U"方向键上下缩放，左右转镜",rotate_tip,place_tip}},
-  {U"地块库",1,{U"X 打开地块库，方向键选块",U"用旋转键切换地形分类",U"确认后回到地图建造",U"再次按 X 可给地块分配快捷槽",slot_tip}},
-  {U"建造与编辑",3,{U"在空地确认放置，可连续铺设",U"在已有地块上确认可拿起",U"移到空格再次确认放下",U"旋转键也能原地调整朝向",U"Y 可复制、替换或删除地块"}},
+  {U"地块库",1,{U"X 打开地块库，方向键选块",U"L1 / R1 切换地形分类",U"按 A 使用，按 B 返回",U"再次按 X 可给地块分配快捷槽",slot_tip}},
+  {U"建造与编辑",3,{U"在空地按 A 放置，可连续铺设",U"在已有地块上按 A 拿起",U"移到空格再按 A 放下",U"L1 / R1 也能原地转块",U"Y 可复制、替换或删除地块"}},
   {U"撤销与重做",14,{U"按 Y 打开建造工具",U"撤销可回退最近一次编辑",U"重做可恢复刚撤销的操作",U"最多保留 20 步",U"重新编辑会清除后续重做记录"}},
   {U"河流吸附",18,{U"在 Y 工具菜单开启河流吸附",U"河口会尝试连接邻近水域",U"旋转预览不同接法",U"关闭吸附可自由选择朝向",U"在放置前检查河道走向"}},
   {U"摄影与导出",7,{U"在 Y 工具菜单进入摄影模式",U"隐藏网格和快捷栏后调整镜头",photo_tip,U"截图保存在 screenshots 目录",U"导出 OBJ 到 exports 目录"}},
-  {U"保存与挑战",11,{U"按 Y 选择保存世界",U"每 3 分钟自动保存修改",U"至少 30 块可在普通模式挑战",U"挑战只取地块种类与数量",U"不会改变原地图的布局"}},
+  {U"保存与挑战",11,{U"按 Y 选择保存世界",U"首次保存后每 3 分钟保存修改",U"至少 30 块可在普通模式挑战",U"挑战只取地块种类与数量",U"不会改变原地图的布局"}},
   {U"世界管理",8,{U"在我的世界中按 X 管理",U"有关联挑战存档时原图锁定",U"复制世界后可编辑副本",U"解锁会删除关联挑战和纪录",U"原地图会保留"}}
 };
 static_assert(std::size(normal_pages)==Guidebook::chapters && std::size(creative_pages)==Guidebook::chapters);
@@ -2373,6 +2361,10 @@ void Renderer::draw_normal(const NormalFlow& flow, const Camera& source, int wid
       rounded_panel(hud,-.95f,.76f,.86f,.18f,.05f,aspect,pine);
       sign_text(hud,title_glyphs_,U"解锁",-.805f,.85f,.0044f,aspect,gold);
       sign_text(hud,title_glyphs_,item->name,-.40f,.85f,.0047f,aspect,parchment);
+    }
+    if (flow.autosaved() && !flow.notice()) {
+      rounded_panel(hud,-.95f,.79f,.50f,.15f,.05f,aspect,pine);
+      sign_text(hud,title_glyphs_,U"已自动保存",-.70f,.87f,.0041f,aspect,parchment);
     }
     if (flow.profile_error()) {
       rounded_panel(hud,-.95f,-.93f,.83f,.115f,.035f,aspect,ink);

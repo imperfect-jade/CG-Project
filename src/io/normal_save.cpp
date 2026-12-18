@@ -42,7 +42,8 @@ bool header(std::istream& in, SaveEntry& entry) {
   if (!(in>>tag)) return false;
   if (tag=="HEX-MAP-1") {
     if (!(in>>entry.world) || entry.world<=0) return false;
-  } else if (tag!="HEX-NORMAL-1") return false;
+  } else if (tag=="HEX-CHECKPOINT-1") entry.checkpoint=true;
+  else if (tag!="HEX-NORMAL-1") return false;
   if (!(in>>version)) return false;
   if (version!=normal_rules_version) { entry.error=U"规则版本不匹配"; return false; }
   return bool(in>>entry.seed>>entry.score>>entry.turns>>entry.finished)
@@ -68,7 +69,7 @@ std::vector<SaveEntry> NormalSave::list(const fs::path& folder, std::error_code&
   return entries;
 }
 
-bool NormalSave::write(const fs::path& path, const GameSession& g, const Camera& c) {
+bool NormalSave::write(const fs::path& path, const GameSession& g, const Camera& c, bool checkpoint) {
   std::error_code ec;
   fs::create_directories(path.parent_path(),ec);
   if (ec) return false;
@@ -76,7 +77,7 @@ bool NormalSave::write(const fs::path& path, const GameSession& g, const Camera&
   temp+=".tmp";
   std::ofstream out(temp);
   if (g.world_) out<<"HEX-MAP-1 "<<g.world_<<' ';
-  else out<<"HEX-NORMAL-1 ";
+  else out<<(checkpoint?"HEX-CHECKPOINT-1 ":"HEX-NORMAL-1 ");
   out << normal_rules_version << ' ' << g.seed_ << ' ' << g.score_ << ' '
       << g.board_.size()-1 << ' ' << !g.current_ << '\n'
       << std::setprecision(std::numeric_limits<float>::max_digits10)
