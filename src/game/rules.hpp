@@ -47,10 +47,12 @@ struct TurnForecast {
   int milestone_tiles = 0;
   int task_points = 0;
   int task_tiles = 0;
+  int converted_points = 0;
+  bool milestone=false;
   int completed_quests = 0;
   int completed_flags = 0;
   std::vector<QuestOutcome> quests;
-  int total_points() const { return placement.total() + growth_points + task_points; }
+  int total_points() const { return converted_points + placement.total() + growth_points + task_points; }
 };
 
 struct RegionInfo {

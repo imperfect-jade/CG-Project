@@ -47,14 +47,22 @@ struct TurnAward {
   int bonus_tiles = 0;
   int growth_points = 0;
   int milestone_tiles = 0;
-  bool is_major_reward() const { return compact_points > 0 || milestone_tiles > 0 || task_points > 0; }
-  int total_points() const { return edge_points + compact_points + growth_points + task_points; }
+  int converted_points=0;
+  bool milestone=false;
+  bool is_major_reward() const { return converted_points>0 || compact_points > 0 || milestone_tiles > 0 || task_points > 0; }
+  int total_points() const { return converted_points + edge_points + compact_points + growth_points + task_points; }
 };
 
 struct TurnForecast;
+struct DeckSnapshot;
+constexpr int challenge_minimum=30;
 
 class GameSession {
  public:
+  bool challenge(int world, const DeckSnapshot& deck, std::uint32_t seed);
+  int world() const { return world_; }
+  int perfects() const { return achievements_.perfects; }
+  DeckSnapshot deck(bool unopened=false) const;
   void new_game(std::uint32_t seed, PlayerProfile profile = {});
   const PlayerProfile& profile() const { return achievements_.profile; }
   const PlayerProfile& opening_profile() const { return opening_; }
@@ -94,6 +102,9 @@ class GameSession {
   Tile draw_tile();
   bool can_place_at(HexCoord coord) const;
 
+  Tile draw_fixed();
+  int world_=0;
+  std::vector<int> order_; // Center first, then all draws.
   PlayerProfile opening_;
   Achievements achievements_;
   std::deque<Tile> rewards_; // Ahead of the untouched normal preview.

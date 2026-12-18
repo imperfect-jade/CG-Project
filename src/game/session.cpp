@@ -2,6 +2,7 @@
 #include "rules.hpp"
 
 #include "river.hpp"
+#include "deck_snapshot.hpp"
 
 #include <algorithm>
 #include <string>
@@ -61,9 +62,66 @@ int GameSession::shared_reserve_template() {
   return weighted_template(targets);
 }
 
+bool GameSession::challenge(int world,const DeckSnapshot& deck,std::uint32_t seed) {
+  if (world<=0 || deck.total()<challenge_minimum) return false;
+  *this=GameSession{};
+  world_=world;
+  seed_=seed;
+  rng_state_=seed;
+  for (int i=0;i<deck_template_count;++i) order_.insert(order_.end(),deck.counts[i],i);
+  stock_=remaining_=int(order_.size())-1;
+  for (int i=stock_;i>0;--i) std::swap(order_[i],order_[roll(i+1)]);
+  const int center=order_[0];
+  board_.push_back({{0,0},{tile_definition(center).edges,center}});
+  cursor_={1,0};
+  next_quest_draw_=4+roll(3);
+  current_=draw_tile();
+  next_=draw_tile();
+  if (current_->is_river()) orient_river(*current_,board_,cursor_,0);
+  return true;
+}
+
+DeckSnapshot GameSession::deck(bool unopened) const {
+  DeckSnapshot deck;
+  for (size_t i=unopened?draw_count_+1:0;i<order_.size();++i) ++deck.counts[order_[i]];
+  return deck;
+}
+
+Tile GameSession::draw_fixed() {
+  const int id=order_[draw_count_];
+  Tile tile{tile_definition(id).edges,id};
+  if (draw_count_<next_quest_draw_ || active_quest_count()>=max_active_quests) return tile;
+  const auto regions=analyze_regions(board_);
+  std::string targets;
+  int limits[3]{};
+  for (char terrain:std::string_view("FWV")) {
+    if (std::find(tile.edges.begin(),tile.edges.end(),terrain)==tile.edges.end()) continue;
+    int limit=1;
+    for (const auto& region:regions.regions)
+      if (region.terrain==terrain && region.open_edges) limit+=region.size;
+    for (size_t i=draw_count_+1;i<order_.size();++i) {
+      const auto& edges=tile_definition(order_[i]).edges;
+      if (std::find(edges.begin(),edges.end(),terrain)!=edges.end()) ++limit;
+    }
+    if (limit>=4) {
+      limits[targets.size()]=limit;
+      targets+=terrain;
+    }
+  }
+  if (targets.empty()) return tile;
+  const int pick=roll(int(targets.size()));
+  const char terrain=targets[pick];
+  const auto kind=roll(10)<7?QuestKind::Minimum:QuestKind::Exact;
+  const int goal=kind==QuestKind::Exact?4+roll(3):std::max(4,regions.max_size(terrain)+2+roll(3));
+  tile.quest=Quest{kind,terrain,std::min(goal,limits[pick])};
+  next_quest_draw_=draw_count_+4+roll(3);
+  return tile;
+}
+
 Tile GameSession::draw_tile() {
   --stock_;
   ++draw_count_;
+  if (world_) return draw_fixed();
   if (draw_count_ >= next_quest_draw_ && active_quest_count() < max_active_quests) {
     const QuestKind kind = roll(10) < 7 ? QuestKind::Minimum : QuestKind::Exact;
     const char target = "FWV"[roll(3)];
@@ -128,8 +186,18 @@ bool GameSession::can_place_at(HexCoord coord) const {
 bool GameSession::can_place() const { return current_ && can_place_at(cursor_); }
 
 TurnForecast GameSession::forecast() const {
-  return can_place() ? evaluate_turn(board_, cursor_, *current_, historical_max_, completed_total())
-                     : TurnForecast{};
+  if (!can_place()) return {};
+  auto result=evaluate_turn(board_, cursor_, *current_, historical_max_, completed_total());
+  result.milestone=result.milestone_tiles>0;
+  if (world_) {
+    result.converted_points=30*(result.milestone_tiles+result.task_tiles);
+    result.milestone_tiles=result.task_tiles=0;
+    for (auto& q:result.quests) {
+      q.points+=30*q.tiles;
+      q.tiles=0;
+    }
+  }
+  return result;
 }
 
 bool GameSession::place() {
@@ -146,7 +214,7 @@ bool GameSession::place() {
   --remaining_;
   last_award_ = {predicted.placement.edge_points, predicted.placement.compact_points,
                  predicted.task_points, predicted.task_tiles,
-                 predicted.growth_points, predicted.milestone_tiles};
+                 predicted.growth_points, predicted.milestone_tiles,predicted.converted_points,predicted.milestone};
   for (char terrain : {'F', 'W', 'V'}) {
     const int slot = terrain == 'F' ? 0 : terrain == 'W' ? 1 : 2;
     historical_max_[slot] = std::max(historical_max_[slot], after.max_size(terrain));
@@ -171,7 +239,8 @@ bool GameSession::place() {
   stock_ += last_award_.bonus_tiles + last_award_.milestone_tiles;
   remaining_ += last_award_.bonus_tiles + last_award_.milestone_tiles;
   const auto first = discoveries().size();
-  achievements_.record(after, predicted.completed_quests, last_award_.compact_points > 0);
+  if (world_) achievements_.perfects+=last_award_.compact_points>0;
+  else achievements_.record(after, predicted.completed_quests, last_award_.compact_points > 0);
   for (auto i=first; i<discoveries().size(); ++i) {
     const Landmark id = discoveries()[i];
     rewards_.push_back({definition(id).tile.edges, base_template_count + static_cast<int>(id)});

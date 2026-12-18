@@ -2,6 +2,7 @@
 #include "game/deck_snapshot.hpp"
 
 #include <cassert>
+#include "game/rules.hpp"
 
 int main() {
   assert(deck_snapshot_version == 1);
@@ -45,5 +46,30 @@ int main() {
   assert(snapshot.counts[landmark] == 1);
   e.board.clear();
   assert(!e.deck_snapshot().playable());
+  GameSession a,b;
+  DeckSnapshot pool;
+  pool.counts[1]=29;
+  assert(!a.challenge(1,pool,0));
+  ++pool.counts[1];
+  assert(a.challenge(1,pool,0));
+  assert(a.stock()==27 && a.remaining()==29 && a.deck(true).total()==27);
+  for(int i=1;i<=29;++i) {
+    auto preview=a.forecast();
+    int score=a.score();
+    assert(a.place() && a.score()==score+preview.total_points());
+    if(i==3) assert(preview.milestone && preview.converted_points==60);
+    assert(a.remaining()==29-i && !a.last_award().bonus_tiles && !a.last_award().milestone_tiles);
+  }
+  assert(!a.current() && a.discoveries().empty() && !a.profile().placements);
+  pool.counts[0]=10;
+  pool.counts[landmark]=5;
+  assert(a.challenge(7,pool,19) && b.challenge(7,pool,19));
+  while (a.current()) {
+    assert(a.current()->template_index==b.current()->template_index);
+    if(a.current()->quest) assert(a.current()->template_index!=0 && a.current()->quest->target>=4);
+    b.rotate(1);
+    assert(a.place() && b.place());
+  }
+  assert(build_deck_snapshot(a.board())==pool && !b.current());
   return 0;
 }

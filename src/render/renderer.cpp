@@ -198,7 +198,10 @@ void quest_badge(TerrainMesh& hud, float x, float y, float aspect, const Quest& 
   std::string label = quest.flag ? "" : quest.kind == QuestKind::Exact ? "=" : ">";
   label += std::to_string(remaining);
   if (outcome && outcome->merged_flag) label = "MERGE";
-  if (success) label += " +" + std::to_string(outcome->points) + " X" + std::to_string(outcome->tiles);
+  if (success) {
+    label += " +" + std::to_string(outcome->points);
+    if (outcome->tiles) label+=" X"+std::to_string(outcome->tiles);
+  }
   constexpr float pixel = .0056f;
   const float width = .085f + label.size()*6*pixel;
   const float left = std::clamp(x-width/2, -.99f, .99f-width);
@@ -2239,11 +2242,11 @@ void Renderer::draw_normal(const NormalFlow& flow, const Camera& source, int wid
       const TurnAward& last = game->last_award();
       const std::string value = "+" + std::to_string(last.total_points());
       const bool perfect = last.compact_points > 0;
-      const bool milestone = last.milestone_tiles > 0;
+      const bool milestone = last.milestone;
       y += .10f + .15f*(1.f-award_time);
       if (last.is_major_reward()) {
         std::string caption = perfect ? "PERFECT" : milestone ? "MILESTONE" : "QUEST";
-        if (milestone) caption += "  +" + std::to_string(last.milestone_tiles) + " TILES";
+        if (last.milestone_tiles) caption += "  +" + std::to_string(last.milestone_tiles) + " TILES";
         const float age = 1.f - award_time;
         const float pulse = 1.f + .16f * std::sin(3.14159f * std::min(age / .24f, 1.f));
         const float digit = .012f * pulse;
