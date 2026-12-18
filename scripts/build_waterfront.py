@@ -3,13 +3,11 @@ import json
 from math import cos, sin, tau
 from pathlib import Path
 
-from generate_cozy_sample import Mesh
+from art_mesh import Mesh
 
 PACKS = Path(__file__).resolve().parents[1] / 'assets/packs'
 # Shadow, new growth, leaf edge, petal base, petal tip, wet stone, dry stone.
 PALETTES = {
-    'cozy': ('#546d49','#90a451','#c6c75e','#ee865f','#fff2ba','#8b7766','#dbb894'),
-    'orchard': ('#397365','#78ae72','#b3d970','#db779a','#ffecf0','#807579','#d1b8ac'),
     'valley': ('#396858','#749844','#c3c959','#efa73d','#fff8de','#726963','#cbb99e'),
 }
 

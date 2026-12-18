@@ -94,18 +94,17 @@ int main(int argc, char** argv) {
   namespace fs = std::filesystem;
   const fs::path packs = fs::u8path(argv[1]);
   const auto catalog = discover_art_packs(packs);
-  assert(catalog.size()==3);
+  assert(catalog.size()==1);
   assert(catalog.front().id=="valley");
-  assert(catalog[1].id=="cozy" && catalog[2].id=="orchard");
   for (const auto& pack : catalog) {
     assert(pack.error.empty() && !pack.name.empty());
-    assert(pack.models.size()==(pack.id=="valley" ? 23 : 14) && !pack.board_background.empty());
+    assert(pack.models.size()==23 && !pack.board_background.empty());
     assert(pack.bank_texture.filename() == "bank.png");
     for (const auto* slot : {"shore.lilies", "shore.sedge", "shore.pebbles"})
       assert(pack.models.count(slot));
     assert(pack.terrain[2].texture.filename() == "water.png");
   }
-  assert(catalog[1].terrain[2].specular == .2f);
+  assert(catalog.front().terrain[2].specular == .13f);
 
   const auto layout = packs.parent_path()/"layouts"/"countryside.json";
   const auto& defaults = catalog.front();
@@ -126,8 +125,6 @@ int main(int argc, char** argv) {
       previous[key]=mesh.size();
     }
   }
-  const auto autumn = build_decorations(layout,catalog[1],defaults);
-  const auto spring = build_decorations(layout,catalog[2],defaults);
   const auto mill = read_obj_model(defaults.models.at("landmark.watermill"),defaults.directory);
   const auto wheel = read_obj_model(defaults.models.at("landmark.waterwheel"),defaults.directory);
   assert(!mill.empty() && !wheel.empty());
@@ -172,7 +169,7 @@ int main(int argc, char** argv) {
   const auto bare = read_art_pack(packs.parent_path().parent_path()/"tests"/"fixtures"/"test_placeholder");
   assert(bare.error.empty() && bare.models.empty() && bare.bank_texture.empty());
   const auto fallback = build_decorations(layout,bare,defaults);
-  for (const auto* set : {&valley,&autumn,&spring,&fallback}) {
+  for (const auto* set : {&valley,&fallback}) {
     assert(set->tiles.size()==tile_templates.size()+2+10);
     for (const auto* key : {"landmark.town_hall", "landmark.treehouse", "landmark.lighthouse",
                             "landmark.castle", "landmark.church", "landmark.camp",
@@ -197,7 +194,6 @@ int main(int argc, char** argv) {
     const auto key = decoration_pose({tile_templates[i].edges, i}).key;
     const auto& mesh = valley.tiles.at(key);
     assert(!mesh.empty() && mesh.size()%3==0);
-    assert(!autumn.tiles.at(key).empty() && autumn.tiles.at(key).size()%3==0 && !spring.tiles.at(key).empty());
     assert(mesh.size()==fallback.tiles.at(key).size());
     for (const auto& v : mesh) {
       assert(std::isfinite(v.position[1]));
@@ -213,7 +209,7 @@ int main(int argc, char** argv) {
     assert(!shoreline_layout(lake,contact,edge));
     contact.edges[edge] = -1;
     const auto* bank = shoreline_layout(lake,contact,edge);
-    assert(bank && !valley.tiles.at(bank).empty() && !autumn.tiles.at(bank).empty() && !spring.tiles.at(bank).empty());
+    assert(bank && !valley.tiles.at(bank).empty());
     contact.edges[edge] = 1;
     assert(!shoreline_layout(lake,contact,edge));
     contact.lake_mouths[edge] = true;
@@ -231,12 +227,12 @@ int main(int argc, char** argv) {
       const auto landmark = decoration_pose(river,"landmark.watermill");
       assert(landmark.key=="landmark.watermill."+pose.key && landmark.rotation==pose.rotation);
       check_banks(river,landmark,valley,mill.size(),wheel.size());
-      assert(valley.tiles.count(pose.key) && autumn.tiles.count(pose.key) && spring.tiles.count(pose.key));
+      assert(valley.tiles.count(pose.key));
       for (int d = 0; d < 6; ++d)
         assert((pose.key[(d+pose.rotation)%6] == 'R') == (river.edge(d) == 'W'));
     }
   }
-  auto broken = catalog[1];
+  auto broken = defaults;
   broken.models["building.cottage"] = packs/"absent.obj";
   bool rejected = false;
   try { build_decorations(layout,broken,defaults); }

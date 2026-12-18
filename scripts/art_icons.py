@@ -1,15 +1,8 @@
-"""Build the orchard theme and both sets of optional HUD artwork."""
 import json
 import math
-from pathlib import Path
-import shutil
 
 from PIL import Image, ImageDraw
 
-import generate_cozy_sample as art
-
-COZY = art.PACK
-SPRING = COZY.parent / 'orchard'
 ICONS = ('terrain.G', 'terrain.F', 'terrain.W', 'terrain.V', 'quest.minimum',
          'quest.exact', 'quest.flag', 'state.match', 'state.boundary', 'state.open',
          'reward.score', 'reward.tiles', 'state.failed', 'score.contact', 'score.growth',
@@ -20,14 +13,12 @@ def write_json(path, data):
     path.write_text(json.dumps(data, indent=2, ensure_ascii=False)+'\n', encoding='utf8')
 
 
-def icon(slot, spring, palette=None):
+def icon(slot, palette):
     """Draw in a 64-unit grid, then antialias into a transparent 64 px PNG."""
     scale = 4
     im = Image.new('RGBA', (64*scale,64*scale))
     d = ImageDraw.Draw(im)
-    ink, cream, accent = ('#365655','#fff6df','#e0a6aa') if spring else ('#624c3d','#fff2c9','#dfa455')
-    if palette is not None:
-        ink, cream, accent = palette
+    ink, cream, accent = palette
     def xy(points):
         return [(x*scale,y*scale) for x,y in points]
     def poly(points, color):
@@ -94,64 +85,3 @@ def icon(slot, spring, palette=None):
         for y,c in ((37,accent),(28,cream)):
             poly([(16,y-4),(31,y-12),(47,y-4),(47,y+5),(32,y+13),(16,y+5)],c)
     return im.resize((64,64),Image.Resampling.LANCZOS)
-
-
-def blossom(name, ivory):
-    mesh=art.Mesh()
-    bark=['#816950','#967756']
-    mesh.lathe(0,0,[(0,.033,0,0),(.17,.022,.014,0),(.33,.013,-.01,0)],8,3,bark)
-    colors=(['#c8ce9d','#e6e3bc','#f4eacc'] if ivory else ['#d797a4','#edb2ba','#ffced0'])
-    for i,(x,z,y,r) in enumerate([(-.115,.03,.255,.113),(.105,.05,.30,.125),
-                                  (.025,-.10,.337,.118),(-.043,.008,.395,.144)]):
-        mesh.lathe(0,0,[(.116,.019,0,0),(y-.01,.009,x,z)],6,i,bark)
-        mesh.lathe(x,z,[(y-.048,r*.42,0,0),(y-.018,r*.96,0,0),
-                        (y+.014,r,.006,0),(y+.044,r*.73,.004,0),
-                        (y+.062,r*.28,0,.006)],10,i,[colors[min(i//2+1,2)],colors[i//2]])
-        for j in range(7):
-            a=j*math.tau/7+i
-            xx,zz=x+math.cos(a)*r*.89,z+math.sin(a)*r*.89
-            mesh.lathe(xx,zz,[(y+.016,.009,0,0),(y+.024,.021,0,0),
-                              (y+.031,.012,0,0)],5,j,[colors[-1]])
-    mesh.save(name)
-
-
-def build():
-    autumn=json.loads((COZY/'manifest.json').read_text(encoding='utf8'))
-    autumn.update(name='河湾 · 金枫午后',ui={key:'ui/'+key+'.png' for key in ICONS})
-    spring={**autumn,'id':'orchard','name':'花溪 · 春日果园','models':dict(autumn['models'])}
-    for root, manifest in [(COZY,autumn),(SPRING,spring)]:
-        for sub in ('textures','models','ui'):
-            (root/sub).mkdir(parents=True,exist_ok=True)
-        for key,path in manifest['ui'].items():
-            icon(key,root==SPRING).save(root/path)
-    # Reuse authored farmhouse/animal proportions. Change seasonal materials on disk.
-    palette={'c97b5c':'81a6a0','989383':'977d91','c78e72':'98b9a8','aa735d':'718f87',
-             'afa998':'ba9db1','867f73':'856d83','f3d9aa':'f5e7d6','71958a':'dcaaa2',
-             '687e59':'568675','798958':'699982','869863':'83ab89','a2ad77':'a2c29b',
-             '9577cb':'8276bb','df5965':'d87891'}
-    for slot,path in autumn['models'].items():
-        if slot in ('tree.broadleaf','tree.broadleaf_alt','shore.lilies','shore.sedge','shore.pebbles'):
-            continue
-        source=COZY/path
-        shutil.copyfile(source,SPRING/path)
-        lines=source.with_suffix('.mtl').read_text().splitlines()
-        for i,line in enumerate(lines):
-            if line.startswith('newmtl pigment_'):
-                tone=palette.get(line.split('_')[-1])
-                if tone:
-                    lines[i+1]='Kd '+' '.join(f'{int(tone[k:k+2],16)/255:.5f}' for k in (0,2,4))
-        (SPRING/path).with_suffix('.mtl').write_text('\n'.join(lines)+'\n')
-    try:
-        art.PACK=SPRING
-        for slot,name,ivory in [('tree.broadleaf','cherry',False),('tree.broadleaf_alt','pear',True)]:
-            blossom(name,ivory)
-            spring['models'][slot]='models/'+name+'.obj'
-    finally:
-        art.PACK=COZY
-    art.save_textures(SPRING/'textures', spring=True)
-    for root,manifest in [(COZY,autumn),(SPRING,spring)]:
-        write_json(root/'manifest.json',manifest)
-
-
-if __name__=='__main__':
-    build()

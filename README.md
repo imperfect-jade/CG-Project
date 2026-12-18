@@ -53,7 +53,7 @@ Normal 首次达成[地标成就](docs/RARE_LANDMARKS_DESIGN.md#首批地标)时
 
 将 MP3 放入 [assets/music](assets/music/)，重新构建，掌机端重新部署后启动。播放器按文件名排序，播完最后一首后回到第一首，建议用 `01-`、`02-` 指定顺序。菜单和对局共享播放进度。**SETTINGS → MUSIC** 显示当前曲库。方向键选歌，A 或 Enter 从所选曲目开始。PLAYBACK 控制开关，MODE 切换单曲循环与顺序轮播，重启保留选择。**CONTROLS** 可查看掌机按键。
 
-从主菜单进入 **SETTINGS → MATERIALS**，方向键浏览内置包，A（键盘 Enter）应用，B（Esc）返回。下方四个色样显示正在使用的地表。首次启动默认使用「溪谷 · 暖秋」`valley`。还可选择「河湾 · 金枫午后」`cozy` 或「花溪 · 春日果园」`orchard`。切换时，棋盘背景、地表、河岸、OBJ 装饰和下一块预览同步更新，可返回 Normal 继续同一局。游戏将选择保存在程序目录的 `selected_pack.txt`，下次启动优先使用。
+从主菜单进入 **SETTINGS → MATERIALS**，方向键浏览内置包，A（键盘 Enter）应用，B（Esc）返回。下方四个色样显示正在使用的地表。当前内置「溪谷 · 暖秋」`valley`。切换时，棋盘背景、地表、河岸、OBJ 装饰和下一块预览同步更新，可返回 Normal 继续同一局。游戏将选择保存在程序目录的 `selected_pack.txt`，下次启动优先使用。
 
 ### 开发者模式
 

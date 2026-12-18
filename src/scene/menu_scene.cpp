@@ -180,7 +180,7 @@ void BoardEntrance::advance(float seconds) {
 }
 
 void BoardEntrance::approach(MenuShot& shot, bool valley) const {
-  // Lower right pane, authored by build_valley.py and generate_cozy_sample.py.
+  // Lower right pane, authored by build_valley.py and art_mesh.py.
   const auto glass = valley ? std::array<float,3>{.079f,.105f,.151f}
                             : std::array<float,3>{.100f,.118f,.148f};
   const float align=ramp(time,0,.48f);

@@ -3,10 +3,12 @@ import json
 import math
 import random
 
-from build_art_packs import COZY, ICONS, icon, write_json
-from generate_cozy_sample import Mesh, arch, cottage_window, fawn, rounded_form, soft_volume
+from pathlib import Path
 
-PACK = COZY.parent / 'valley'
+from art_icons import ICONS, icon, write_json
+from art_mesh import Mesh, arch, cottage_window, fawn, rounded_form, soft_volume
+
+PACK = Path(__file__).resolve().parents[1] / 'assets/packs/valley'
 WOOD = '#805237'
 BARK = ['#6c4834', '#896044', '#a67a54']
 
@@ -240,7 +242,7 @@ def build():
     bank()
     duck()
     fawn(PACK)
-    manifest = json.loads((COZY/'manifest.json').read_text(encoding='utf8'))
+    manifest = json.loads((PACK/'manifest.json').read_text(encoding='utf8'))
     manifest.update(id='valley',name='溪谷 · 暖秋')
     names = {'tree.broadleaf':'sugar_maple', 'tree.broadleaf_alt':'linden','tree.conifer':'spruce',
              'building.cottage':'rose_cottage', 'building.farmhouse':'slate_grange',
@@ -249,7 +251,7 @@ def build():
     manifest['models'].update({key:f'models/{name}.obj' for key,name in names.items()})
     manifest['terrain']['W']['specular'] = .13
     for key in ICONS:
-        icon(key,False,('#374f45','#fff1ce','#eda45d')).save(PACK/manifest['ui'][key])
+        icon(key,('#374f45','#fff1ce','#eda45d')).save(PACK/manifest['ui'][key])
     write_json(PACK/'manifest.json',manifest)
     from build_landmarks import build as build_landmarks
     build_landmarks()

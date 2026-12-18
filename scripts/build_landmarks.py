@@ -4,7 +4,7 @@ import random
 from math import cos, sin, pi, tau
 
 from build_valley import PACK, cluster, roof
-from generate_cozy_sample import Mesh, arch, soft_volume, rounded_form
+from art_mesh import Mesh, arch, soft_volume, rounded_form
 
 OAK = '#72422b'
 BEAM = '#51372c'

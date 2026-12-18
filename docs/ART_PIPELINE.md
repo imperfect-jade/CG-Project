@@ -41,31 +41,31 @@
 
 `tests/fixtures/test_placeholder/` 仅用于测试材质加载、缺槽回退和逐边接缝，含四张可平铺的 G/F/W/V 地表纹理和 format_version 1 清单。生成源文件为 `scripts/generate_placeholder_art.py`；包内 README 记录用途与来源。
 
-三套正式美术包共用一份布景。[河湾 · 金枫午后](../assets/packs/cozy/manifest.json)使用橘红与蜜金枫树、青绿水面、红瓦和暖灰顶农舍。[花溪 · 春日果园](../assets/packs/orchard/manifest.json)使用粉樱与白梨花冠、嫩绿草甸、浅蓝水面与青瓦房屋。[溪谷 · 暖秋](../assets/packs/valley/README.md)采用写实笔触的草甸、苔地、碧水和碎石土路，搭配分层瓦屋与秋林。每套各有 4 张地表、1 张砂岸贴图、14 件基础 OBJ/MTL 装饰、18 枚透明图标。默认包另含 9 件地标模型。每个包独立提供清单声明的所有文件。
+当前内置[溪谷 · 暖秋](../assets/packs/valley/README.md)采用写实笔触的草甸、苔地、碧水和碎石土路，搭配分层瓦屋与秋林。包内有 4 张地表、1 张砂岸贴图、14 件基础 OBJ/MTL 装饰、18 枚透明图标。另含 9 件地标模型。每个包独立提供清单声明的所有文件。
 
 每个包的根目录包含 manifest.json，以及其引用的 textures/、可选 models/ 和可选 ui/。清单格式首版固定为 format_version 1，包含稳定的 id、显示名称，以及 G/F/W/V 四个必需地形项；每项映射一张表面 PNG 和材质颜色/高光参数。装饰模型与 UI 图标是可选项，缺项使用内置资源。所有清单路径均相对包根目录；包内不接受自定义程序代码或着色器。清单示例：
 
 ```json
 {
   "format_version": 1,
-  "id": "cozy",
-  "name": "河湾 · 金枫午后",
+  "id": "valley",
+  "name": "溪谷 · 暖秋",
   "terrain": {
-    "G": { "texture": "textures/grass.png", "diffuse": [1.0, 1.0, 1.0], "specular": 0.1 },
-    "F": { "texture": "textures/forest.png", "diffuse": [1.0, 1.0, 1.0], "specular": 0.1 },
-    "W": { "texture": "textures/water.png", "bank": "textures/bank.png", "diffuse": [1.0, 1.0, 1.0], "specular": 0.2 },
-    "V": { "texture": "textures/village.png", "diffuse": [1.0, 1.0, 1.0], "specular": 0.1 }
+    "G": { "texture": "textures/grass.png", "diffuse": [1.0, 1.0, 1.0], "specular": 0.06 },
+    "F": { "texture": "textures/forest.png", "diffuse": [1.0, 1.0, 1.0], "specular": 0.07 },
+    "W": { "texture": "textures/water.png", "bank": "textures/bank.png", "diffuse": [1.0, 1.0, 1.0], "specular": 0.13 },
+    "V": { "texture": "textures/village.png", "diffuse": [1.0, 1.0, 1.0], "specular": 0.07 }
   }
 }
 ```
 
 运行时纹理使用普通 8 位 PNG；表面纹理首版以 256×256 或 512×512 的可平铺图案为制作基线，具体上限由 A 在掌机测定。透明装饰和 UI 使用 RGBA PNG。低多边形装饰可由程序生成或使用现有 OBJ 子集；原始绘制/建模工程文件与运行时包分开保存。地表由网格和材质组合生成。
 
-掌机视距下的地表以成片明暗和成簇笔触呈现。草地用草叶与零星彩花，林地用有叶脉的枫叶或浅色花瓣，水面用透光水纹和明暗细波，聚落用露土与碎石组。河湾和花溪使用 256×256 RGB 图，溪谷使用 512×512 RGB 图，以一个世界单位为一个平铺周期，边缘笔触跨界回绕。地表图案独立于道路出口和地块边界。河湾和花溪的陆地地表由 `scripts/terrain_textures.py` 生成，溪谷的绘画地表见[制作说明](../assets/packs/valley/README.md)。
+掌机视距下的地表以成片明暗和成簇笔触呈现。草地用草叶与零星彩花，林地用有叶脉的枫叶或浅色花瓣，水面用透光水纹和明暗细波，聚落用露土与碎石组。溪谷使用 512×512 RGB 图，以一个世界单位为一个平铺周期，边缘笔触跨界回绕。地表图案独立于道路出口和地块边界。溪谷的绘画地表见[制作说明](../assets/packs/valley/README.md)。
 
 ### 3.1 制作可替换的资源包
 
-包作者可以复制 [最小纹理包](../tests/fixtures/test_placeholder/manifest.json)，修改包的 `id`、显示名称和四张纹理。需要替换装饰时，可对照 [含模型的完整样例](../assets/packs/cozy/manifest.json) 添加 `models`。这是美术资源作者与 A 的运行时加载、B 的界面切换联调所用的 v1 清单约定。
+包作者可以复制 [最小纹理包](../tests/fixtures/test_placeholder/manifest.json)，修改包的 `id`、显示名称和四张纹理。需要替换装饰时，可对照 [含模型的完整样例](../assets/packs/valley/manifest.json) 添加 `models`。这是美术资源作者与 A 的运行时加载、B 的界面切换联调所用的 v1 清单约定。
 
 | 项目 | 制作和替换约定 |
 | --- | --- |
@@ -119,15 +119,15 @@
 | 双口河的出口 | 河道展开成弧形，`lake_mouth` 在口门两侧放置苇丛、石组与岸草。 |
 | 异类边 | 在湖侧收进一段曲线湿岸，`lake_bank` 沿岸布置草、芦苇与卵石。 |
 
-河流接湖预演与正式落子共用同一份邻接数据。移走候选河时恢复原岸。三套主题的水面和共用的 256×256 砂岸由项目使用 OpenAI 图像生成工具原创制作，裁取各自分区后，以目标边长的 1/8 作余弦混合区，沿两轴回绕。包内 PNG 为维护源文件。运行 `py -3 scripts/build_waterfront.py` 重建三组岸边模型和清单映射。
+河流接湖预演与正式落子共用同一份邻接数据。移走候选河时恢复原岸。溪谷的水面和 256×256 砂岸由项目使用 OpenAI 图像生成工具原创制作，裁取各自分区后，以目标边长的 1/8 作余弦混合区，沿两轴回绕。包内 PNG 为维护源文件。运行 `py -3 scripts/build_waterfront.py` 重建三组岸边模型和清单映射。
 
 任务气泡由界面在符号旁排版数字。数量任务显示还需连接的地块数，旗帜显示目标区域的开放出口数。任务预计失败时可配红色叉号；分数、补牌数量和奖励来源可组合展示。实际数值由玩法预演及结算产生。
 
-运行 `py -3 scripts/preview_art_packs.py` 可在 `.local/art_release/` 对照三套包的磁盘素材、全部地块与界面符号。游戏内换包、相邻地块接缝和掌机可读性由主线接入后验收。
+运行 `py -3 scripts/preview_art_packs.py` 可在 `.local/art_release/` 查看内置包的磁盘素材、全部地块与界面符号。游戏内换包、相邻地块接缝和掌机可读性由主线接入后验收。
 
 ### 3.4 棋盘背景
 
-清单可选字段 `backgrounds.board` 指向包内的棋盘底图。三套背景使用内置图像生成工具原创制作，均为 1024×768 的 4:3 RGB PNG。秋日使用亚麻暖灰与浅陶色，春日使用灰鼠尾草绿与雾蓝，溪谷使用暖灰和浅灰蓝。构图采用空旷的俯视底面、漫射光和柔和云影，中心为地块和提示留出空间。渲染时先按视口居中等比铺满，再绘制棋盘和 HUD。旧包省略该字段时可沿用清屏色。
+清单可选字段 `backgrounds.board` 指向包内的棋盘底图。溪谷背景使用内置图像生成工具原创制作，为 1024×768 的 4:3 RGB PNG。溪谷使用暖灰和浅灰蓝。构图采用空旷的俯视底面、漫射光和柔和云影，中心为地块和提示留出空间。渲染时先按视口居中等比铺满，再绘制棋盘和 HUD。旧包省略该字段时可沿用清屏色。
 
 ## 4. 导入、切换与失败处理接口
 

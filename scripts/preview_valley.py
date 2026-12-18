@@ -6,7 +6,7 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
 
 from preview_art_packs import LAYOUT, OUT, RING, ROOT, STEP
-from preview_cozy import load_obj, render_props
+from preview_mesh import load_obj, render_props
 
 SCALE = 335
 SIZE = (2048,1536)

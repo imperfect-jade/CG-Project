@@ -6,7 +6,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
-from preview_cozy import ROOT, load_obj, render_props
+from preview_mesh import ROOT, load_obj, render_props
 
 OUT = ROOT/'.local/art_release'
 LAYOUT = ROOT/'assets/layouts/countryside.json'
@@ -131,13 +131,17 @@ def tile(pattern, textures, props, models, bg=None):
 def main():
     OUT.mkdir(parents=True,exist_ok=True)
     layouts=json.loads(LAYOUT.read_text(encoding='utf8'))['templates']
-    comparison=Image.new('RGB',(4*W,3*(H+36)),PAPER)
-    backdrops=Image.new('RGB',(1536,384))
-    icons=Image.new('RGB',(6*174,9*105+62),PAPER)
+    manifests=sorted((ROOT/'assets/packs').glob('*/manifest.json'))
+    count=len(manifests)
+    comparison=Image.new('RGB',(4*W,count*(H+36)),PAPER)
+    backdrops=Image.new('RGB',(512*count,384))
+    icons=Image.new('RGB',(6*174,3*count*105+62),PAPER)
     idraw=ImageDraw.Draw(icons)
     idraw.text((20,12),'Countryside   /   interface symbols',font=font(25),fill=INK)
-    for theme_idx,(theme,title) in enumerate([('cozy','Golden Maple'),('orchard','Blossom Brook'),('valley','Warm Valley')]):
-        root=ROOT/'assets/packs'/theme
+    for theme_idx,path in enumerate(manifests):
+        root=path.parent
+        theme=root.name
+        title=theme.replace('_',' ').title()
         manifest=json.loads((root/'manifest.json').read_text(encoding='utf8'))
         textures={k:np.asarray(Image.open(root/v['texture']).resize((192,192),Image.Resampling.LANCZOS),float) for k,v in manifest['terrain'].items()}
         bank=manifest['terrain']['W']['bank']
