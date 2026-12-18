@@ -23,6 +23,9 @@ class Renderer {
   void draw(const AppState& state, const NormalFlow& flow, const Camera& camera,
             int width, int height, float award_time, const Music& music, float seconds,
             const BoardEntrance& entrance);
+  void begin_overlay(int width,int height,bool dim);
+  void draw_guide(bool creative,int page,int width,int height);
+  void draw_hint(bool creative,Tutorial::Step step,bool legal,int width,int height);
   void draw_save_prompt(const NormalFlow&,int width,int height);
   void draw_world_prompt(const AppState&,int width,int height);
   bool capture_thumbnail(const CreativeMapData&,CreativeThumbnail&);

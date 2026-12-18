@@ -101,11 +101,18 @@ int main(int argc, char** argv) {
   const auto slots_path=root/"creative.slots";
   if (!smoke) state.editor.load_slots(slots_path,flow.profile());
   const auto output_root = smoke ? smoke_creative : root;
+  BoardEntrance entrance;
+  Tutorial tutorial(output_root/"tutorial.txt");
+  auto hint_visible=[&] {
+    if (state.screen==Screen::Editor)
+      return !state.read_only && !state.editor.photo_mode && state.editor.panel==BuildPanel::Map;
+    return state.screen==Screen::Normal && flow.page()==NormalPage::Playing &&
+           !flow.game()->world() && !flow.deck_open() && !entrance.active() && !flow.notice();
+  };
   const auto screenshot_folder = output_root/"screenshots";
   const auto export_folder = output_root/"exports";
   bool pending_screenshot = false;
   Camera camera;
-  BoardEntrance entrance;
   std::array<HoldMotion, 4> camera_holds;
   float cursor_repeat = 0.0f;
   float award_time = 0.0f;
@@ -132,6 +139,7 @@ int main(int argc, char** argv) {
   auto place = [&] {
     const auto previous = flow.game()->discoveries().size();
     if (!flow.place(camera)) return;
+    if (!flow.game()->world()) tutorial.placed();
     award_time = 1.0f;
     if (flow.game()->last_award().is_major_reward() || flow.game()->discoveries().size()!=previous) rumble.pulse();
   };
@@ -148,13 +156,20 @@ int main(int argc, char** argv) {
     if (state.screen != Screen::Normal) {
       const Screen before = state.screen;
       const auto previous=state.editor.cursor;
+      const auto blocks=state.editor.board.size();
+      const bool selecting=state.editor.browsing();
       const bool assigning=before==Screen::Editor &&
           state.editor.panel==BuildPanel::Assign;
       state.apply(Action::Confirm,flow.profile(),&camera);
+      if (before==Screen::Editor && state.screen==Screen::Editor) {
+        if (state.editor.board.size()>blocks) tutorial.placed();
+        if (selecting && state.editor.panel==BuildPanel::Map) tutorial.advance(Tutorial::Library);
+      }
       if (before==Screen::Editor && state.screen==Screen::Editor && !(previous==state.editor.cursor))
         center_editor();
       if (assigning && !smoke) state.editor.save_slots(slots_path);
       if (before!=Screen::Editor && state.screen==Screen::Editor) {
+        tutorial.begin(true,state.current_world_path.empty());
         camera_holds = {};
         cursor_held = false;
       }
@@ -163,6 +178,7 @@ int main(int argc, char** argv) {
       return;
     }
     if (flow.deck_open()) return;
+    const bool fresh=flow.page()==NormalPage::NewGame || flow.page()==NormalPage::SeedEntry;
     const bool choosing=flow.choosing_game() || flow.page()==NormalPage::Finished;
     auto random_seed=[] { return std::random_device{}()%100000000U; };
     if (flow.page()==NormalPage::Maps) {
@@ -180,12 +196,14 @@ int main(int argc, char** argv) {
       if (flow.pause_confirm()) state.apply(Action::Back,{},&camera);
     } else if (flow.page()==NormalPage::Finished) flow.finish_confirm(flow.option()==1?random_seed():0);
     if (choosing && flow.viewing()) {
+      tutorial.begin(false,fresh && !flow.game()->world());
       camera=flow.camera();
       award_time=0;
       entrance.time=0;
     }
   };
   auto rotate = [&](int step) {
+    if (hint_visible()) tutorial.advance(Tutorial::Rotate);
     if (state.screen==Screen::Editor) state.editor.rotate(step);
     else if (state.screen==Screen::Normal && flow.page()==NormalPage::Playing) flow.game()->rotate(step);
   };
@@ -204,8 +222,10 @@ int main(int argc, char** argv) {
       enter_normal();
       flow.maps(state.worlds_selection-1);
       flow.choose_map(state.worlds[flow.map_index()]);
-    } else if (state.screen==Screen::Editor) state.editor.open_tools();
-    else if (state.screen == Screen::Normal && flow.page() == NormalPage::Playing)
+    } else if (state.screen==Screen::Editor) {
+      state.editor.open_tools();
+      if (state.editor.panel==BuildPanel::Tools) tutorial.advance(Tutorial::Tools);
+    } else if (state.screen == Screen::Normal && flow.page() == NormalPage::Playing)
       flow.game()->toggle_task_highlight();
   };
   auto direction_key = [&](int horizontal, int vertical) {
@@ -300,7 +320,8 @@ int main(int argc, char** argv) {
       renderer.monitor(&stats);
     }
     confirmed=false;
-    const auto old_cursor=perf.active ? cursor() : HexCoord{};
+    const auto old_cursor=cursor();
+    const int old_slot=state.editor.slot;
     const int old_tiles=perf.active ? tiles() : 0;
     const auto old_camera=camera;
     const auto old_panel=state.editor.panel;
@@ -321,6 +342,24 @@ int main(int argc, char** argv) {
     while (SDL_PollEvent(&event)) {
       if (event.type == SDL_KEYDOWN || event.type == SDL_CONTROLLERBUTTONDOWN) tour = false;
       if (event.type==SDL_QUIT) { state.screen=Screen::Quit; break; }
+      auto& book=state.screen==Screen::Editor?state.editor.book:flow.book;
+      if (book.open() || (hint_visible() && tutorial.step()!=Tutorial::None)) {
+        const auto key=event.type==SDL_KEYDOWN && !event.key.repeat?event.key.keysym.sym:SDLK_UNKNOWN;
+        const int btn=event.type==SDL_CONTROLLERBUTTONDOWN?event.cbutton.button:-1;
+        if (book.open()) {
+          if (key==SDLK_ESCAPE || btn==(trimui_buttons?SDL_CONTROLLER_BUTTON_A:SDL_CONTROLLER_BUTTON_B)
+              || btn==SDL_CONTROLLER_BUTTON_BACK || btn==SDL_CONTROLLER_BUTTON_START) book.page=-1;
+          else if (key==SDLK_UP || key==SDLK_LEFT || btn==SDL_CONTROLLER_BUTTON_DPAD_UP ||
+                   btn==SDL_CONTROLLER_BUTTON_DPAD_LEFT) book.turn(-1);
+          else if (key==SDLK_DOWN || key==SDLK_RIGHT || btn==SDL_CONTROLLER_BUTTON_DPAD_DOWN ||
+                   btn==SDL_CONTROLLER_BUTTON_DPAD_RIGHT) book.turn(1);
+          continue;
+        }
+        if (key==SDLK_TAB || btn==SDL_CONTROLLER_BUTTON_START) {
+          tutorial.skip();
+          continue;
+        }
+      }
       if (in_flight || entrance.active()) {
         if (event.type==SDL_KEYDOWN && !event.key.repeat &&
             (event.key.keysym.sym==SDLK_RETURN || event.key.keysym.sym==SDLK_SPACE ||
@@ -507,6 +546,14 @@ int main(int argc, char** argv) {
         }
       } else { cursor_held = false; cursor_repeat = 0.0f; }
     }
+    if (hint_visible()) {
+      const bool normal=state.screen==Screen::Normal;
+      if (camera.target!=old_camera.target) tutorial.advance(Tutorial::Pan);
+      if (!(cursor()==old_cursor)) tutorial.advance(Tutorial::Move);
+      if (!normal && old_slot!=state.editor.slot) tutorial.advance(Tutorial::Slot);
+      tutorial.tick(seconds,normal && flow.game()->current()->quest.has_value(),
+                    normal && flow.game()->current()->is_river());
+    }
     if (state.screen==Screen::Editor) {
       if (state.editor.export_requested) {
         state.editor.export_requested=false;
@@ -550,6 +597,11 @@ int main(int argc, char** argv) {
     if (flow.asking()) renderer.draw_save_prompt(flow,width,height);
     if (state.world_prompt != WorldPrompt::None)
       renderer.draw_world_prompt(state,width,height);
+    const bool creative=state.screen==Screen::Editor;
+    const auto& book=creative?state.editor.book:flow.book;
+    if (book.open()) renderer.draw_guide(creative,book.page,width,height);
+    else if (!pending_screenshot && hint_visible() && tutorial.step()!=Tutorial::None)
+      renderer.draw_hint(creative,tutorial.step(),creative || flow.game()->can_place(),width,height);
     const double capture_start=perf.active ? now() : 0;
     if (!state.pending_thumbnail.empty()) {
       CreativeThumbnail thumbnail;
@@ -591,8 +643,8 @@ int main(int argc, char** argv) {
       if (frames == 5) entrance.time=2.2f;
       if (frames == 6) entrance={};
       if (frames >= 7 && frames <= 10) place();
-      if (frames == 12) back();
-      if (frames == 13) { flow.pause_move(2); confirm(); }
+      if (frames == 12) { back(); flow.pause_move(2); confirm(); }
+      if (frames == 13) { flow.book.page=-1; flow.pause_move(1); confirm(); }
       if (frames == 14) { flow.pause_move(1); confirm(); direction_key(1,0); confirm(); }
       if (frames == 15) confirm();
       if (frames == 16) library();

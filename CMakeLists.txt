@@ -21,7 +21,7 @@ add_library(hexhaven_core src/assets/art_pack.cpp src/io/obj_model.cpp src/io/pl
   src/scene/decoration.cpp src/scene/hex_mesh.cpp src/scene/terrain_mesh.cpp
   src/scene/river_mesh.cpp src/scene/camera.cpp
   src/game/landmarks.cpp src/game/rules.cpp src/game/river.cpp src/game/session.cpp src/game/deck_snapshot.cpp
-  src/app/app_state.cpp src/app/creative.cpp src/app/normal_flow.cpp)
+  src/app/app_state.cpp src/app/creative.cpp src/app/guide.cpp src/app/normal_flow.cpp)
 target_include_directories(hexhaven_core PUBLIC src PRIVATE third_party)
 target_sources(hexhaven_core PRIVATE src/scene/menu_scene.cpp src/app/performance.cpp)
 if(WIN32)
@@ -95,6 +95,12 @@ if(BUILD_TESTING)
     copy_mingw_runtime(test_normal_save)
   endif()
   add_test(NAME normal_save COMMAND test_normal_save)
+  add_executable(test_guide tests/test_guide.cpp)
+  target_link_libraries(test_guide PRIVATE hexhaven_core)
+  if(MINGW)
+    copy_mingw_runtime(test_guide)
+  endif()
+  add_test(NAME guide COMMAND test_guide)
   add_executable(test_normal_flow tests/test_normal_flow.cpp)
   target_link_libraries(test_normal_flow PRIVATE hexhaven_core)
   if(MINGW)

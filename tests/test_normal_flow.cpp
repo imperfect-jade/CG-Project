@@ -18,6 +18,12 @@ int main() {
   assert(flow.page() == NormalPage::Paused);
   assert(!flow.choosing_game());
   flow.pause_move(2);
+  assert(!flow.pause_confirm() && flow.book.open() && !flow.asking());
+  flow.book.turn(-1);
+  assert(flow.book.page==7);
+  flow.book.page=-1;
+  assert(flow.pause_selection()==2);
+  flow.pause_move(1);
   assert(!flow.pause_confirm() && flow.prompt()==NormalFlow::Prompt::Menu);
   flow.pause_move(1);
   assert(flow.pause_confirm());

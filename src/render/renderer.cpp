@@ -779,7 +779,7 @@ void hang_signs(TerrainMesh& mesh, const std::vector<unsigned char>& font,
   const float top=paused ? pose.height : std::clamp((mvp[1]*x+mvp[5]*y+mvp[9]*z+mvp[13])/w,pose.height-.02f,pose.height+.02f);
   const Color brass{.99f,.73f,.29f}, wood{.38f,.23f,.14f}, gold{1,.86f,.51f};
   const bool new_game=layer==MenuLayer::Door && flow.page()==NormalPage::NewGame;
-  const int count=roof?4:paused?3:seed||new_game?2:lawn?(lawn_continue?3:2):flow.entry_count();
+  const int count=roof||paused?4:seed||new_game?2:lawn?(lawn_continue?3:2):flow.entry_count();
   auto pin=[&](float u,float v,float size) {
     rounded_panel(mesh,u-size/aspect,v-size,2*size/aspect,2*size,size,aspect,wood);
     rounded_panel(mesh,u-.71f*size/aspect,v-.57f*size,1.42f*size/aspect,1.42f*size,size,aspect,brass);
@@ -829,7 +829,7 @@ void hang_signs(TerrainMesh& mesh, const std::vector<unsigned char>& font,
     } else {
       std::u32string_view label;
       if (seed) label=U"输入种子";
-      else if (paused) label=i==0?U"继续游戏":i==1?U"保存对局":U"返回主菜单";
+      else if (paused) label=i==0?U"继续游戏":i==1?U"保存对局":i==2?U"游戏指南":U"返回主菜单";
       else if (lawn) label=lawn_continue ? (i==0?U"继续建造":i==1?U"新建世界":U"我的世界")
                                         : (i==0?U"新建世界":U"我的世界");
       else if (roof) label=settings[i];
@@ -1000,9 +1000,7 @@ void Renderer::draw_performance(const Performance& perf,int width,int height) {
   stats_->group=FrameStats::Interface;
 }
 
-void Renderer::draw_save_prompt(const NormalFlow& flow,int width,int height) {
-  if (width<=0 || height<=0) return;
-  const float aspect=float(width)/height;
+void Renderer::begin_overlay(int width,int height,bool dim) {
   gl_.viewport(0,0,width,height);
   gl_.use_program(terrain_program_);
   gl_.disable(GL_DEPTH_TEST);
@@ -1014,6 +1012,7 @@ void Renderer::draw_save_prompt(const NormalFlow& flow,int width,int height) {
   gl_.uniform1(terrain_rotation_,0);
   gl_.uniform1(terrain_unlit_,1);
   gl_.uniform1(terrain_opacity_,1);
+  if (!dim) return;
   TerrainMesh panel;
   append_box(panel,-1,-1,2,2,pine);
   gl_.enable(GL_BLEND);
@@ -1023,7 +1022,13 @@ void Renderer::draw_save_prompt(const NormalFlow& flow,int width,int height) {
   draw_mesh(hud_gpu_,false);
   gl_.disable(GL_BLEND);
   gl_.uniform1(terrain_opacity_,1);
-  panel={};
+}
+
+void Renderer::draw_save_prompt(const NormalFlow& flow,int width,int height) {
+  if (width<=0 || height<=0) return;
+  const float aspect=float(width)/height;
+  begin_overlay(width,height,true);
+  TerrainMesh panel;
   rounded_panel(panel,-.625f,-.639f,1.25f,1.265f,.07f,aspect,pine);
   rounded_panel(panel,-.61f,-.60f,1.22f,1.21f,.06f,aspect,parchment);
   auto label=[&](std::u32string_view text,float y,float px,Color color) {
@@ -1048,30 +1053,123 @@ static std::u32string digits(int value) {
   return {s.begin(),s.end()};
 }
 
+namespace {
+#ifdef _WIN32
+constexpr auto pan_tip=U"WASD 平移视角";
+constexpr auto move_tip=U"IJKL 移动光标";
+constexpr auto rotate_tip=U"Q / E 旋转地块";
+constexpr auto place_tip=U"ENTER 放置地块";
+constexpr auto slot_tip=U"数字 1 到 7 切换快捷栏";
+constexpr auto pause_tip=U"ESC 暂停，查看游戏指南";
+constexpr auto skip_tip=U"TAB 跳过";
+constexpr auto close_tip=U"方向键翻页     ESC 返回";
+constexpr auto photo_tip=U"摄影时按 F12 截图";
+#else
+constexpr auto pan_tip=U"左摇杆平移视角";
+constexpr auto move_tip=U"右摇杆移动光标";
+constexpr auto rotate_tip=U"L1 / R1 旋转地块";
+constexpr auto place_tip=U"A 放置地块";
+constexpr auto slot_tip=U"L2 / R2 切换快捷栏";
+constexpr auto pause_tip=U"B 暂停，查看游戏指南";
+constexpr auto skip_tip=U"START 跳过";
+constexpr auto close_tip=U"方向键翻页     B 返回";
+constexpr auto photo_tip=U"摄影时按 A 截图";
+#endif
+
+struct Chapter {
+  const char32_t* name;
+  int tile;
+  const char32_t* lines[5];
+};
+constexpr Chapter normal_pages[]={
+  {U"基础操作",10,{pan_tip,move_tip,U"方向键上下缩放，左右转镜",rotate_tip,place_tip}},
+  {U"地形拼接",4,{U"选择紧邻版图的空格",U"红色地块表示不能放置",U"同类边相接，每边加 10 分",U"不同地形也能相邻",U"至少三边且全匹配，另加 20 分"}},
+  {U"区域成长",1,{U"连接森林、水域或聚落",U"区域越大，成长分越高",U"草地只参与边缘匹配",U"各地形最大区域达到 4、8、16 块",U"分别补 2、3、4 块，之后逐档递增"}},
+  {U"任务与旗帜",3,{U"气泡数字是还需连接的块数",U"至少任务允许超过目标",U"恰好任务超过目标就会失败",U"完成后可能出现旗帜",U"封住所有出口领奖，Y 高亮区域"}},
+  {U"河流与湖泊",19,{U"河口优先接河，再自动接湖",U"旋转可切换可用的湖口",U"棋盘预览就是落子后的形状",U"河流和湖泊共享水域成长",U"每块在同一区域只算一次"}},
+  {U"稀有地标",16,{U"普通随机局可以解锁地标",U"有些目标需在一局内达成",U"有些会跨对局累计",U"首次解锁会送出对应地块",U"主菜单的收藏图鉴提供线索"}},
+  {U"地图挑战",17,{U"从至少 30 块的世界取牌",U"按种子洗牌，首块自动居中",U"X 查看库存，当前与预告另列",U"每块补牌折算为 30 分",U"挑战不累计永久成就"}},
+  {U"存档与结算",6,{pause_tip,U"保存对局会更新本局进度",U"继续游戏读取最近的未完对局",U"放完最后一块后自动保存",U"在我的对局中回顾终局"}}
+};
+constexpr Chapter creative_pages[]={
+  {U"基础操作",10,{pan_tip,move_tip,U"方向键上下缩放，左右转镜",rotate_tip,place_tip}},
+  {U"地块库",1,{U"X 打开地块库，方向键选块",U"用旋转键切换地形分类",U"确认后回到地图建造",U"再次按 X 可给地块分配快捷槽",slot_tip}},
+  {U"建造与编辑",3,{U"在空地确认放置，可连续铺设",U"在已有地块上确认可拿起",U"移到空格再次确认放下",U"旋转键也能原地调整朝向",U"Y 可复制、替换或删除地块"}},
+  {U"撤销与重做",14,{U"按 Y 打开建造工具",U"撤销可回退最近一次编辑",U"重做可恢复刚撤销的操作",U"最多保留 20 步",U"重新编辑会清除后续重做记录"}},
+  {U"河流吸附",18,{U"在 Y 工具菜单开启河流吸附",U"河口会尝试连接邻近水域",U"旋转预览不同接法",U"关闭吸附可自由选择朝向",U"在放置前检查河道走向"}},
+  {U"摄影与导出",7,{U"在 Y 工具菜单进入摄影模式",U"隐藏网格和快捷栏后调整镜头",photo_tip,U"截图保存在 screenshots 目录",U"导出 OBJ 到 exports 目录"}},
+  {U"保存与挑战",11,{U"按 Y 选择保存世界",U"每 3 分钟自动保存修改",U"至少 30 块可在普通模式挑战",U"挑战只取地块种类与数量",U"不会改变原地图的布局"}},
+  {U"世界管理",8,{U"在我的世界中按 X 管理",U"有关联挑战存档时原图锁定",U"复制世界后可编辑副本",U"解锁会删除关联挑战和纪录",U"原地图会保留"}}
+};
+static_assert(std::size(normal_pages)==Guidebook::chapters && std::size(creative_pages)==Guidebook::chapters);
+}
+
+void Renderer::draw_guide(bool creative,int page,int width,int height) {
+  const auto* chapters=creative?creative_pages:normal_pages;
+  const auto& chapter=chapters[page];
+  const float aspect=float(width)/height;
+  begin_overlay(width,height,true);
+  TerrainMesh panel;
+  auto label=[&](const char32_t* text,float x,float y,float px,Color c) {
+    sign_text(panel,title_glyphs_,text,x,y,px,aspect,c);
+  };
+  rounded_panel(panel,-.93f,-.89f,1.86f,1.78f,.065f,aspect,parchment);
+  rounded_panel(panel,-.91f,-.86f,.57f,1.72f,.05f,aspect,pine);
+  label(creative?U"创造指南":U"普通指南",-.625f,.695f,.0052f,honey);
+  for (int i=0;i<Guidebook::chapters;++i) {
+    const float y=.49f-.174f*i;
+    if (i==page) rounded_panel(panel,-.877f,y-.078f,.505f,.148f,.035f,aspect,honey);
+    label(chapters[i].name,-.625f,y,.00425f,i==page?pine:parchment);
+  }
+  label(chapter.name,.29f,.725f,.0055f,pine);
+  for (int i=0;i<5;++i) label(chapter.lines[i],.29f,.115f-.151f*i,.00355f,ink);
+  rounded_panel(panel,-.242f,-.807f,1.065f,.161f,.04f,aspect,pine);
+  label(close_tip,.29f,-.72f,.0038f,parchment);
+  upload(hud_gpu_,panel);
+  draw_mesh(hud_gpu_,false);
+  gl_.clear(GL_DEPTH_BUFFER_BIT);
+  gl_.enable(GL_DEPTH_TEST);
+  thumbnail(chapter.tile,.29f,.425f,.232f,width,height);
+  gl_.viewport(0,0,width,height);
+}
+
+void Renderer::draw_hint(bool creative,Tutorial::Step step,bool legal,int width,int height) {
+  const char32_t *action=nullptr,*detail=nullptr;
+  switch (step) {
+    case Tutorial::Pan: action=pan_tip; detail=creative?U"先看看周围，找到建造的位置":U"右上是总分，右下是下一块与余量"; break;
+    case Tutorial::Move: action=move_tip; detail=creative?U"选中一格空地":U"选择紧邻中心地块的空格"; break;
+    case Tutorial::Slot: action=slot_tip; detail=U"试着换一种地形"; break;
+    case Tutorial::Library: action=U"X 打开地块库"; detail=U"用方向键选块，再确认使用"; break;
+    case Tutorial::Rotate: action=rotate_tip; detail=creative?U"试试调整地块的朝向":U"让相同地形的边尽量相接"; break;
+    case Tutorial::Place: action=legal?place_tip:move_tip;
+      detail=!legal?U"红色位置不可放，移到相邻空格":creative?U"移到下一格即可继续铺设":U"每条匹配边加 10 分，异类也能相邻"; break;
+    case Tutorial::Tools: action=U"Y 打开工具菜单"; detail=U"选中地块可替换、删除，也可撤销"; break;
+    case Tutorial::Summary: action=creative?U"Y 可保存世界或查看游戏指南":pause_tip;
+      detail=creative?U"保存至少 30 块即可发起地图挑战":U"林地、水域或聚落首次连到 4 块补 2 块"; break;
+    case Tutorial::Task: action=U"Y 高亮任务区域"; detail=U"气泡显示还差几块，移动可预演"; break;
+    case Tutorial::River: action=rotate_tip; detail=U"河口自动接湖，旋转可切换接法"; break;
+    default: return;
+  }
+  begin_overlay(width,height,false);
+  TerrainMesh panel;
+  const float aspect=float(width)/height;
+  const float y=creative?.48f:-.91f;
+  rounded_panel(panel,-.94f,y-.015f,1.29f,.295f,.05f,aspect,pine);
+  rounded_panel(panel,-.94f,y,1.29f,.28f,.05f,aspect,parchment);
+  rounded_panel(panel,.014f,y+.144f,.306f,.112f,.035f,aspect,pine);
+  sign_text(panel,title_glyphs_,action,-.46f,y+.207f,.00385f,aspect,pine);
+  sign_text(panel,title_glyphs_,skip_tip,.167f,y+.205f,.00305f,aspect,honey);
+  sign_text(panel,title_glyphs_,detail,-.295f,y+.077f,.00335f,aspect,ink);
+  upload(hud_gpu_,panel);
+  draw_mesh(hud_gpu_,false);
+  gl_.enable(GL_DEPTH_TEST);
+}
+
 void Renderer::draw_world_prompt(const AppState& state,int width,int height) {
   if (width<=0 || height<=0 || state.world_prompt==WorldPrompt::None) return;
   const float aspect=float(width)/height;
-  gl_.viewport(0,0,width,height);
-  gl_.use_program(terrain_program_);
-  gl_.disable(GL_DEPTH_TEST);
-  const Matrix identity={1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1};
-  gl_.uniform_matrix(terrain_mvp_,1,GL_FALSE,identity.data());
-  gl_.uniform3(terrain_offset_,0,0,0);
-  gl_.uniform3(terrain_tint_,1,1,1);
-  gl_.uniform1(terrain_scale_,1);
-  gl_.uniform1(terrain_rotation_,0);
-  gl_.uniform1(terrain_unlit_,1);
-  gl_.uniform1(terrain_opacity_,1);
+  begin_overlay(width,height,true);
   TerrainMesh panel;
-  append_box(panel,-1,-1,2,2,pine);
-  gl_.enable(GL_BLEND);
-  gl_.blend_func(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA);
-  gl_.uniform1(terrain_opacity_,.72f);
-  upload(hud_gpu_,panel);
-  draw_mesh(hud_gpu_,false);
-  gl_.disable(GL_BLEND);
-  gl_.uniform1(terrain_opacity_,1);
-  panel={};
   rounded_panel(panel,-.625f,-.639f,1.25f,1.265f,.07f,aspect,pine);
   rounded_panel(panel,-.61f,-.60f,1.22f,1.21f,.06f,aspect,parchment);
   auto label=[&](std::u32string_view text,float y,float px,Color color) {
@@ -1815,7 +1913,7 @@ void Renderer::draw_editor(const AppState& state, const Camera& camera, int widt
     const std::u32string_view labels[]={U"复制",U"替换",U"删除",U"撤销",U"重做",
                                       e.show_grid?U"隐藏网格":U"显示网格",
                                       e.river_snap?U"关闭河流吸附":U"开启河流吸附",U"摄影模式",U"保存世界",
-                                      U"导出 OBJ",U"截图"};
+                                      U"游戏指南",U"导出 OBJ",U"截图"};
     const int rows=(count+1)/2;
     constexpr float step=.15f;
     const float height=.33f+step*rows;
@@ -2373,8 +2471,9 @@ void Renderer::draw_normal(const NormalFlow& flow, const Camera& source, int wid
     for (auto i=first; i<hud.vertices.size(); ++i) hud.vertices[i].position[1]+=extra/2;
   }
   if (!(finished && game->world()) && !flow.message().empty() && (paused || finished || flow.message()==U"保存失败")) {
-    rounded_panel(hud,-.74f,-.715f,.72f,.133f,.04f,aspect,pine);
-    sign_text(hud,title_glyphs_,flow.message(),-.38f,-.645f,.0041f,aspect,parchment);
+    const float cx=paused?.57f:-.38f;
+    rounded_panel(hud,cx-.36f,-.715f,.72f,.133f,.04f,aspect,pine);
+    sign_text(hud,title_glyphs_,flow.message(),cx,-.645f,.0041f,aspect,parchment);
   }
   if (flow.page() == NormalPage::Playing && award_time > 0 && game->board().size() > 1) {
     float x, y;

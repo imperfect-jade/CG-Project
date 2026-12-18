@@ -263,7 +263,8 @@ void NormalFlow::start_game(std::uint32_t seed) {
 
 void NormalFlow::pause_move(int steps) {
   int& row=asking()?choice_:pause_selection_;
-  row=(row+steps+3)%3;
+  const int count=asking()?3:4;
+  row=(row+steps+count)%count;
 }
 
 bool NormalFlow::pause_confirm() {
@@ -275,6 +276,9 @@ bool NormalFlow::pause_confirm() {
     return false;
   } else if (pause_selection_==1) {
     save();
+    return false;
+  } else if (pause_selection_==2) {
+    book.page=game_->world()?6:0;
     return false;
   } else if (dirty_) {
     prompt_=Prompt::Menu;

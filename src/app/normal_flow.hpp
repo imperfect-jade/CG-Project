@@ -1,4 +1,5 @@
 #pragma once
+#include "guide.hpp"
 
 #include "io/normal_save.hpp"
 #include "io/creative_map.hpp"
@@ -20,6 +21,7 @@ struct ChallengeStats {
 
 class NormalFlow {
  public:
+  Guidebook book;
   ChallengeStats stats(int world,std::uint32_t seed=0) const;
   bool unlock(int world);
   void open_saves(const std::filesystem::path& folder);

@@ -41,3 +41,4 @@ creative.slots.tmp
 *.log
 *.mp3
 !.gitkeep
+tutorial.txt

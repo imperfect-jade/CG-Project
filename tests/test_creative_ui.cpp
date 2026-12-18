@@ -20,7 +20,7 @@ void test_tool_menu() {
   assert(e.panel == BuildPanel::Tools);
   const int first = static_cast<int>(e.first_tool());
   const int count = static_cast<int>(BuildTool::Screenshot) + 1 - first;
-  assert(first == static_cast<int>(BuildTool::Copy) && count == 11);
+  assert(first == static_cast<int>(BuildTool::Copy) && count == 12);
   assert(e.enabled(BuildTool::Copy) && e.enabled(BuildTool::Replace) &&
          e.enabled(BuildTool::Delete));
   assert(!e.enabled(BuildTool::Redo));
@@ -48,6 +48,10 @@ void test_tool_menu() {
   assert(e.export_requested && e.panel == BuildPanel::Map);
   e.export_requested = false;
   e.panel = BuildPanel::Tools;
+  e.tool = BuildTool::Guide;
+  e.confirm();
+  assert(e.book.open() && e.panel==BuildPanel::Tools && e.tool==BuildTool::Guide);
+  e.book.page=-1;
   e.tool = BuildTool::Screenshot;
   e.confirm();
   assert(e.screenshot_requested && e.panel == BuildPanel::Map);

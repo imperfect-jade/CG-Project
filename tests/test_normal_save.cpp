@@ -112,7 +112,7 @@ int main() {
   quit.entry_confirm(0);
   quit.entry_confirm(42);
   quit.back(camera);
-  quit.pause_move(2);
+  quit.pause_move(3);
   assert(!quit.pause_confirm() && quit.prompt()==NormalFlow::Prompt::Menu);
   quit.back();
   assert(quit.page()==NormalPage::Paused && !quit.pause_confirm());
@@ -122,7 +122,7 @@ int main() {
   assert(quit.place(camera));
   const auto placements=quit.profile().placements;
   quit.back(camera);
-  quit.pause_move(2);
+  quit.pause_move(3);
   assert(!quit.pause_confirm());
   quit.pause_move(-1);
   assert(!quit.pause_confirm() && !quit.asking() && quit.game()->board().size()==2);
@@ -133,7 +133,7 @@ int main() {
   quit.entry_confirm(0);
   assert(quit.game()->seed()==42 && quit.game()->board().size()==1);
   quit.back(camera);
-  quit.pause_move(2);
+  quit.pause_move(3);
   assert(quit.pause_confirm() && !quit.asking());
   auto reopened=open();
   reopened.entry_confirm(0);
@@ -183,7 +183,7 @@ int main() {
   flow.back(camera);
   flow.pause_move(1);
   assert(!flow.pause_confirm() && flow.stats(7).active==1);
-  flow.pause_move(1);
+  flow.pause_move(2);
   assert(flow.pause_confirm());
   state.screen=Screen::Worlds;
   assert(state.open_world(0,camera,p) && state.read_only && state.editor.photo_mode);

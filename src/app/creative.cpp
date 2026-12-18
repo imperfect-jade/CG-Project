@@ -262,7 +262,7 @@ bool Creative::enabled(BuildTool action) const {
   if (action==BuildTool::Redo) return applied<history.size();
   if (action==BuildTool::Grid) return true;
   if (action==BuildTool::RiverSnap) return true;
-  if (action==BuildTool::Photo || action==BuildTool::Save ||
+  if (action==BuildTool::Photo || action==BuildTool::Save || action==BuildTool::Guide ||
       action==BuildTool::ExportObj || action==BuildTool::Screenshot) return true;
   return placed_at_cursor()!=nullptr;
 }
@@ -278,6 +278,7 @@ void Creative::use_tool() {
   if (!enabled(tool)) return;
   panel=BuildPanel::Map;
   switch (tool) {
+    case BuildTool::Guide: panel=BuildPanel::Tools; book.page=0; break;
     case BuildTool::ExportObj: export_requested=true; break;
     case BuildTool::Screenshot: screenshot_requested=true; break;
     case BuildTool::Copy:

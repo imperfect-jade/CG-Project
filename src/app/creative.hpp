@@ -1,4 +1,5 @@
 #pragma once
+#include "guide.hpp"
 #include "game/session.hpp"
 #include "game/deck_snapshot.hpp"
 #include "io/creative_map.hpp"
@@ -11,9 +12,10 @@
 
 enum class BuildPanel { Map, Library, Assign, Tools, Move, ReplaceLibrary, Replace, Leave };
 
-enum class BuildTool { Copy, Replace, Delete, Undo, Redo, Grid, RiverSnap, Photo, Save, ExportObj, Screenshot };
+enum class BuildTool { Copy, Replace, Delete, Undo, Redo, Grid, RiverSnap, Photo, Save, Guide, ExportObj, Screenshot };
 
 struct Creative {
+  Guidebook book;
   static constexpr int columns = 4, page_size = 8;
   static constexpr int type_count = base_template_count + landmarks.size();
   static constexpr std::array<int,7> defaults{0,1,2,18,19,20,3};
