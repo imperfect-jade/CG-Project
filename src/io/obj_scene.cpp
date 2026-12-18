@@ -1,5 +1,4 @@
 #include "obj_scene.hpp"
-#include "scene/primitive.hpp"
 #include "scene/terrain_mesh.hpp"
 
 #include <algorithm>
@@ -75,29 +74,6 @@ int parse_index(const std::string& token) {
 
 std::string material_name(const std::string& raw, std::size_t index) {
   return raw.empty() ? "material_" + std::to_string(index) : raw;
-}
-
-void transform_vertices(const std::vector<ModelVertex>& source, const SceneObject& object,
-                        const std::vector<PlacedTile>& board, const Vec3& tint,
-                        std::vector<ModelVertex>& out) {
-  const auto world = object_transform(object, board);
-  for (const auto& vertex : source) {
-    const Vec3 local{vertex.position[0] * world.scale, vertex.position[1] * world.scale,
-                     vertex.position[2] * world.scale};
-    const auto position = rotate_ground(local[0], local[2], world.rotation);
-    const auto normal = rotate_ground(vertex.normal[0], vertex.normal[2], world.rotation);
-    ModelVertex transformed = vertex;
-    transformed.position = {world.position[0] + position[0], world.position[1] + local[1],
-                            world.position[2] + position[1]};
-    const float length = std::sqrt(normal[0] * normal[0] + vertex.normal[1] * vertex.normal[1] +
-                                   normal[1] * normal[1]);
-    if (length > 1e-6f) {
-      transformed.normal = {normal[0] / length, vertex.normal[1] / length, normal[1] / length};
-    }
-    transformed.color = {vertex.color[0] * tint[0], vertex.color[1] * tint[1],
-                         vertex.color[2] * tint[2]};
-    out.push_back(transformed);
-  }
 }
 
 void add_part(std::map<std::string, ObjScenePart>& parts, const std::string& material,
@@ -289,8 +265,7 @@ bool read_scene_obj(const fs::path& path, std::vector<ModelVertex>& vertices,
 }
 
 bool export_creative_obj(const fs::path& path, const std::vector<PlacedTile>& board,
-                         const std::vector<SceneObject>& objects,
-                         const std::map<std::string, std::vector<ModelVertex>>& models,
+                         const DecorationMeshes& scenery,
                          std::string& error) {
   std::map<std::string, ObjScenePart> parts;
   const std::array<Vec3, terrain_groups> terrain_colors{{
@@ -318,18 +293,27 @@ bool export_creative_obj(const fs::path& path, const std::vector<PlacedTile>& bo
         }
       add_part(parts, terrain_names[group], terrain_colors[group], std::move(vertices));
     }
-  }
-  for (const auto& object : objects) {
-    std::vector<ModelVertex> mesh;
-    if (object.kind == ObjectKind::Primitive) {
-      mesh = make_primitive_mesh(object.primitive);
-    } else {
-      const auto found = models.find(object.resource);
-      if (found == models.end()) continue;
-      mesh = found->second;
-    }
+    // Use the same tile layout and yaw as the renderer, including landmarks and banks.
     std::vector<ModelVertex> transformed;
-    transform_vertices(mesh, object, board, object.color, transformed);
+    auto append = [&](const std::string& key, int rotation) {
+      const auto found = scenery.tiles.find(key);
+      if (found == scenery.tiles.end()) return;
+      const float angle = rotation * 1.04719755f;
+      const float c = std::cos(angle), s = std::sin(angle);
+      const float x = 1.7320508f * (placed.coord.q + .5f * placed.coord.r);
+      const float z = 1.5f * placed.coord.r;
+      for (const auto& v : found->second) {
+        const auto& p = v.position;
+        const auto& n = v.normal;
+        transformed.push_back({{x+c*p[0]+s*p[2], p[1], z-s*p[0]+c*p[2]},
+                               {c*n[0]+s*n[2], n[1], -s*n[0]+c*n[2]},
+                               {v.color[0], v.color[1], v.color[2]}});
+      }
+    };
+    const auto pose = decoration_pose(placed.tile, placed.tile.landmark_id());
+    append(pose.key, pose.rotation);
+    for (int d=0; d<6; ++d)
+      if (const auto* key = shoreline_layout(placed.tile,contacts,d)) append(key,5-d);
     // Group triangles by their baked vertex color so MTL round-trips preserve them.
     std::map<std::array<int, 3>, std::vector<ModelVertex>> groups;
     for (std::size_t i = 0; i + 2 < transformed.size(); i += 3) {
@@ -343,12 +327,12 @@ bool export_creative_obj(const fs::path& path, const std::vector<PlacedTile>& bo
       auto& group = groups[key];
       for (int j = 0; j < 3; ++j) group.push_back(transformed[i + j]);
     }
-    int group_index = 0;
     for (auto& group : groups) {
       Vec3 diffuse{};
-      for (int c = 0; c < 3; ++c) diffuse[c] = group.second.front().color[c];
-      add_part(parts, "object_" + std::to_string(object.id) + "_" +
-                          std::to_string(group_index++),
+      const auto& rgb = group.first;
+      for (int c=0; c<3; ++c) diffuse[c] = rgb[c] / 255.f;
+      add_part(parts, "prop_" + std::to_string(rgb[0]) + "_" +
+               std::to_string(rgb[1]) + "_" + std::to_string(rgb[2]),
                diffuse, std::move(group.second));
     }
   }

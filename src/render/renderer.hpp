@@ -5,9 +5,7 @@
 #include "scene/menu_scene.hpp"
 #include "app/normal_flow.hpp"
 #include "scene/terrain_mesh.hpp"
-#include "scene/primitive.hpp"
 #include "scene/decoration.hpp"
-#include "io/obj_model.hpp"
 #include <map>
 
 #include <SDL.h>
@@ -29,7 +27,7 @@ class Renderer {
   void draw_world_prompt(const AppState&,int width,int height);
   bool capture_thumbnail(const CreativeMapData&,CreativeThumbnail&);
   bool capture_screenshot(int width, int height, std::vector<unsigned char>& rgba);
-  bool scene_models(std::map<std::string, std::vector<ModelVertex>>& models, std::string& error) const;
+  bool export_scene(const std::filesystem::path& path,const std::vector<PlacedTile>& board) const;
   void monitor(FrameStats* stats) { stats_=stats; }
   void draw_performance(const Performance&,int width,int height);
   void shutdown();
@@ -109,18 +107,14 @@ class Renderer {
   struct PropBuffer { GLuint vertex = 0; GLsizei count = 0; DecorationBounds bounds; };
   struct PropBuffers {
     std::array<std::map<std::string,PropBuffer>,4> tiles;
-    std::map<std::string,PropBuffer> models;
     PropBuffer village, duck;
   };
   PropBuffers decorations_;
-  std::array<PropBuffer, primitive_count> primitives_{};
   std::vector<int> tile_lods_;
   struct ShoreInstance { std::size_t tile; HexCoord coord; std::string key; int rotation; };
   std::vector<ShoreInstance> shores_;
   std::filesystem::path layout_;
   void release_decorations(PropBuffers& buffers);
-  void upload_model(PropBuffer& gpu, const std::vector<ModelVertex>& model);
-  void draw_objects(const Creative& editor);
   void bind_vertices(GLuint buffer);
   void draw_props(const PropBuffer& props);
   void draw_decorations(const Tile& tile);
@@ -128,12 +122,9 @@ class Renderer {
   void upload(GpuMesh& gpu, const TerrainMesh& mesh);
   void draw_mesh(const GpuMesh& mesh, bool textured);
   void upload_board(const std::vector<PlacedTile>& placed);
-  void draw_board(const std::vector<PlacedTile>& placed, const std::array<float,16>* decoration_mvp,
-                  float diameter_scale=0);
+  void draw_board(const std::vector<PlacedTile>& placed, const std::array<float,16>& mvp,
+                  float diameter_scale);
   std::vector<PlacedTile> editor_preview_;
-  std::vector<SceneObject> editor_extras_;
-  DecorationLayout layout_data_;
-  std::map<std::string, std::vector<ModelVertex>> models_;
   void draw_library(const Creative& editor,int width,int height);
   struct CachedThumbnail { GLuint texture=0; std::filesystem::file_time_type time{}; };
   std::map<std::string,CachedThumbnail> world_thumbnails_;

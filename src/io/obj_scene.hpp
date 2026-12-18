@@ -2,7 +2,7 @@
 
 #include "io/obj_model.hpp"
 #include "game/session.hpp"
-#include "scene/scene_object.hpp"
+#include "scene/decoration.hpp"
 
 #include <array>
 #include <filesystem>
@@ -23,6 +23,5 @@ bool read_scene_obj(const std::filesystem::path& path,
                     std::vector<ModelVertex>& vertices, std::string& error);
 bool export_creative_obj(const std::filesystem::path& path,
                          const std::vector<PlacedTile>& board,
-                         const std::vector<SceneObject>& objects,
-                         const std::map<std::string, std::vector<ModelVertex>>& models,
+                         const DecorationMeshes& scenery,
                          std::string& error);

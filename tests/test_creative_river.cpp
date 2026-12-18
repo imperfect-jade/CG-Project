@@ -71,22 +71,17 @@ int main() {
   assert(cycle.preview().rotation == oracle.rotation);
 
   // A new route updates untouched bank props together with the terrain.
-  DecorationLayout banks;
-  banks["GGRGGR"]={{"straight"}};
-  banks["GGRGRG"]={{"bend"}};
-  banks["GGRRGG"]={{"corner"}};
   Creative river;
-  river.set_decoration_layout(&banks);
   river.start({});
   river.select_slot(3);
-  assert(river.place() && river.objects.front().resource=="straight");
+  assert(river.place());
   river.board.push_back({hex_neighbors[2], lake()});
   river.board.push_back({hex_neighbors[3], lake()});
   river.river_snap=true;
   river.rotate(1);
-  assert(!river.scenery_modified({}));
+  assert(river.board.front().tile.edges!=straight().edges);
   river.undo();
-  assert(river.objects.size()==1 && river.objects.front().resource=="straight");
+  assert(river.board.front().tile.edges==straight().edges);
 
   // Moving an already adapted river with snap off preserves its actual shape.
   Creative move;

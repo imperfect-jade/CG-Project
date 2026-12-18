@@ -5,7 +5,6 @@
 #include "reward_rumble.hpp"
 #include "render/renderer.hpp"
 #include "scene/camera.hpp"
-#include "scene/decoration.hpp"
 #include "io/image_png.hpp"
 #include "io/obj_scene.hpp"
 #include <SDL.h>
@@ -86,12 +85,6 @@ int main(int argc, char** argv) {
   Music music;
   music.init(std::filesystem::u8path(assets));
   AppState state;
-  DecorationLayout decoration_layout;
-  try {
-    decoration_layout = read_decoration_layout(
-        std::filesystem::u8path(assets)/"layouts"/"countryside.json");
-  } catch (const std::exception&) {}
-  state.editor.set_decoration_layout(&decoration_layout);
   NormalFlow flow;
   const auto root=std::filesystem::u8path(assets).parent_path();
   std::filesystem::path smoke_creative;
@@ -517,24 +510,9 @@ int main(int argc, char** argv) {
     if (state.screen==Screen::Editor) {
       if (state.editor.export_requested) {
         state.editor.export_requested=false;
-        std::map<std::string,std::vector<ModelVertex>> models;
-        std::string export_error;
-        if (!renderer.scene_models(models,export_error))
-          state.creative_message=U"导出失败";
-        else {
-          const auto path=next_scene_obj_path(export_folder);
-          auto objects=state.editor.objects;
-          for (const auto& piece : state.editor.board) {
-            if (piece.tile.template_index<base_template_count) continue;
-            for (auto part : default_scene_objects(piece.tile,piece.coord,decoration_layout,true)) {
-              part.id=-1-static_cast<int>(objects.size());
-              objects.push_back(std::move(part));
-            }
-          }
-          if (export_creative_obj(path,state.editor.board,objects,models,export_error))
-            state.creative_message=U"已导出场景";
-          else state.creative_message=U"导出失败";
-        }
+        const auto path=next_scene_obj_path(export_folder);
+        state.creative_message=renderer.export_scene(path,state.editor.board)
+            ? U"已导出场景" : U"导出失败";
       }
       if (state.editor.screenshot_requested) {
         state.editor.screenshot_requested=false;
@@ -553,7 +531,6 @@ int main(int argc, char** argv) {
       stats.height=height;
       stats.distance=camera.distance;
       stats.tiles=tiles();
-      stats.objects=state.screen==Screen::Editor ? state.editor.objects.size() : 0;
       stats.scene=state.screen==Screen::Editor ? "creative-"+std::to_string(int(state.editor.panel)) :
                   state.screen==Screen::Normal ? "normal-"+std::to_string(int(flow.page())) :
                   "menu-"+std::to_string(int(state.screen));

@@ -23,12 +23,6 @@ int main() {
       {{2, 2}, river},
       {{-1, 4}, mill},
   };
-  SceneObject primitive;
-  primitive.id = 1;
-  primitive.kind = ObjectKind::Primitive;
-  primitive.resource = "primitive.cube";
-  e.objects.push_back(primitive);
-  assert(e.objects.size() == 1);
 
   const auto snapshot = e.deck_snapshot();
   assert(snapshot.playable() && snapshot.total() == 5);

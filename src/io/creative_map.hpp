@@ -2,8 +2,6 @@
 #include "game/session.hpp"
 #include "game/deck_snapshot.hpp"
 #include "scene/camera.hpp"
-#include "scene/lighting.hpp"
-#include "scene/scene_object.hpp"
 
 #include <cstdint>
 #include <filesystem>
@@ -11,13 +9,11 @@
 #include <string_view>
 #include <vector>
 
-constexpr int creative_map_version = 1;
+constexpr int creative_map_version = 2;
 
 struct CreativeMapData {
   int number = 0;
   std::vector<PlacedTile> board;
-  std::vector<SceneObject> objects;
-  Lighting lighting;
   Camera camera;
 };
 

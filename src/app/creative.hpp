@@ -2,8 +2,6 @@
 #include "game/session.hpp"
 #include "game/deck_snapshot.hpp"
 #include "io/creative_map.hpp"
-#include "scene/lighting.hpp"
-#include "scene/scene_object.hpp"
 #include <cstdint>
 #include <filesystem>
 #include <deque>
@@ -11,7 +9,7 @@
 #include <optional>
 #include <vector>
 
-enum class BuildPanel { Map, Library, Assign, Tools, Move, ReplaceLibrary, Replace, ReplaceChoice, ConfirmDelete, Leave };
+enum class BuildPanel { Map, Library, Assign, Tools, Move, ReplaceLibrary, Replace, Leave };
 
 enum class BuildTool { Copy, Replace, Delete, Undo, Redo, Grid, RiverSnap, Photo, Save, ExportObj, Screenshot };
 
@@ -20,10 +18,6 @@ struct Creative {
   static constexpr int type_count = base_template_count + landmarks.size();
   static constexpr std::array<int,7> defaults{0,1,2,18,19,20,3};
   std::array<int,7> slots = defaults;
-  // Legacy object quickbar entries: loaded and written unchanged until a separate format migration is approved.
-  std::array<std::string,7> object_slots{
-      "primitive.cube", "primitive.sphere", "primitive.cylinder", "primitive.cone",
-      "primitive.hex_prism", "primitive.frustum", "tree.broadleaf"};
   bool export_requested = false;
   bool screenshot_requested = false;
   BuildPanel panel = BuildPanel::Map;
@@ -31,13 +25,10 @@ struct Creative {
   bool show_grid = true;
   bool photo_mode = false;
   bool river_snap = false;
-  Lighting lighting;
   Tile brush{tile_templates[0].edges,0};
   std::vector<PlacedTile> board;
-  std::vector<SceneObject> objects;
   std::vector<int> choices;
   int category = 0, focus = 0, slot = 0, assign_slot = 0;
-  int replace_choice = 0;
   unsigned revision = 0;
   bool save_error = false;
   bool save_requested = false;
@@ -47,19 +38,16 @@ struct Creative {
   CreativeMapData snapshot(int number, const Camera& camera) const;
   void restore(const CreativeMapData& data);
   std::uint64_t edits() const { return edit_version; }
-  void set_decoration_layout(const DecorationLayout* layout);
   void open_library();
   void open_tools();
   void toggle_photo() { photo_mode=!photo_mode; ++revision; }
   bool grid_visible() const { return show_grid && !photo_mode; }
   bool slots_visible() const { return !photo_mode; }
   bool browsing() const { return panel==BuildPanel::Library || panel==BuildPanel::ReplaceLibrary; }
-  bool staging() const { return panel==BuildPanel::Move || panel==BuildPanel::Replace || panel==BuildPanel::ReplaceChoice; }
+  bool staging() const { return panel==BuildPanel::Move || panel==BuildPanel::Replace; }
   bool can_move_cursor() const { return panel==BuildPanel::Map || panel==BuildPanel::Move; }
   const Tile& preview() const;
   std::vector<PlacedTile> preview_board() const;
-  bool hidden_by_preview(const SceneObject& object) const;
-  std::vector<SceneObject> preview_extras(const std::vector<PlacedTile>& pieces) const;
   DeckSnapshot deck_snapshot() const { return build_deck_snapshot(board); }
   BuildTool tool = BuildTool::Copy;
   BuildTool first_tool() const { return placed_at_cursor()?BuildTool::Copy:BuildTool::Undo; }
@@ -77,43 +65,20 @@ struct Creative {
   void load_slots(const std::filesystem::path& path, const PlayerProfile& profile);
   void save_slots(const std::filesystem::path& path);
 
-  bool scenery_modified(HexCoord coord) const;
-  std::size_t tile_index(HexCoord coord) const;
-  const PlacedTile* tile_at(HexCoord coord) const;
-  std::vector<SceneObject> defaults_for(const Tile& tile, HexCoord coord) const;
-
  private:
   std::uint64_t edit_version = 0;
-  struct TileChange {
+  struct Edit {
     std::size_t index;
     std::optional<PlacedTile> before, after;
-  };
-  struct ObjectChange {
-    std::size_t index;
-    std::optional<SceneObject> before, after;
-  };
-  struct Edit {
-    std::vector<TileChange> tiles;
-    std::vector<ObjectChange> objects;
-    bool empty() const { return tiles.empty() && objects.empty(); }
   };
   std::deque<Edit> history;
   std::size_t applied = 0;
   std::size_t source_index = 0;
   Tile pending;
-  const DecorationLayout* decorations = nullptr;
-  int next_object_id = 1;
   std::size_t cursor_index() const;
-  void apply_tile_change(const TileChange& change, bool forward);
-  void apply_object_change(const ObjectChange& change, bool forward);
   void apply_edit(const Edit& edit, bool forward);
   void commit(Edit edit);
   void update_tile(std::size_t index, const PlacedTile& after);
-  void delete_tile(std::size_t index);
-  bool delete_needs_confirmation(std::size_t index) const;
-  bool keep_scenery(const PlacedTile& before, const Tile& after) const;
-  void replace_tile(std::size_t index, const PlacedTile& after, bool preserve);
-  void add_default_objects(Edit& edit, const Tile& tile, HexCoord coord, std::size_t first_index);
   std::vector<PlacedTile> adjacency_board() const;
   void sync_candidate() const;
   mutable Tile snapped_preview;
@@ -123,7 +88,6 @@ struct Creative {
   mutable int snap_rotation = 0;
   mutable bool snap_valid = false;
   mutable bool snap_for_pending = false;
-  std::vector<std::size_t> bound_object_indices(HexCoord coord) const;
   void use_tool();
   std::bitset<landmarks.size()> unlocked;
   void filter();

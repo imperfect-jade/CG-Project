@@ -41,7 +41,7 @@ void Performance::start(const std::filesystem::path& directory) {
   const auto stamp=std::chrono::system_clock::now().time_since_epoch().count();
   if (!ec) file.open(directory/("frames-"+std::to_string(stamp)+".csv"),std::ios::binary);
   failed=!file.is_open();
-  buffer="kind,scene,end_ms,frame,ms,fps,p95_ms,max_ms,over20,over50,rss_mib,pack,width,height,tiles,objects,distance,actions,update_ms,render_ms,capture_ms,swap_ms,log_ms,rebuilds,rebuild_ms,buffer_bytes,ui_calls,ui_tris,terrain_calls,terrain_tris,props_calls,props_tris,objects_calls,objects_tris,overlay_calls,overlay_tris,lod0_tiles,lod1_tiles,lod2_tiles,lod3_tiles,build\n";
+  buffer="kind,scene,end_ms,frame,ms,fps,p95_ms,max_ms,over20,over50,rss_mib,pack,width,height,tiles,distance,actions,update_ms,render_ms,capture_ms,swap_ms,log_ms,rebuilds,rebuild_ms,buffer_bytes,ui_calls,ui_tris,terrain_calls,terrain_tris,props_calls,props_tris,overlay_calls,overlay_tris,lod0_tiles,lod1_tiles,lod2_tiles,lod3_tiles,build\n";
 }
 
 void Performance::flush() {
@@ -61,7 +61,7 @@ void Performance::summary() {
   buffer+="summary,"+scene+","+decimal(elapsed)+","+std::to_string(frames)+","+
       decimal(interval)+","+decimal(1000*times.size()/interval)+","+
       decimal(times[(95*times.size()-1)/100])+","+decimal(times.back())+","+
-      std::to_string(over(20))+","+std::to_string(over(50))+std::string(31,',')+"\n";
+      std::to_string(over(20))+","+std::to_string(over(50))+std::string(28,',')+"\n";
   interval=0;
   times.clear();
 }
@@ -122,9 +122,9 @@ void Performance::record(const FrameStats& f,double ms) {
   // Preserve neighbouring fast frames too, so operation windows can be reconstructed.
   {
     char row[512];
-    std::snprintf(row,sizeof(row),"frame,%s,%.3f,%u,%.3f,,,,,,%s,%s,%d,%d,%d,%d,%.2f,%s,%.3f,%.3f,%.3f,%.3f,%.3f,%u,%.3f,%u",
+    std::snprintf(row,sizeof(row),"frame,%s,%.3f,%u,%.3f,,,,,,%s,%s,%d,%d,%d,%.2f,%s,%.3f,%.3f,%.3f,%.3f,%.3f,%u,%.3f,%u",
         scene.c_str(),elapsed,frames,ms,ram.c_str(),f.pack.c_str(),f.width,f.height,
-        f.tiles,f.objects,f.distance,f.actions.c_str(),f.update_ms,f.render_ms,
+        f.tiles,f.distance,f.actions.c_str(),f.update_ms,f.render_ms,
         f.capture_ms,f.swap_ms,f.log_ms,f.rebuilds,f.rebuild_ms,f.uploads);
     buffer+=row;
     for (auto d:f.draws) buffer+=","+std::to_string(d.calls)+","+std::to_string(d.triangles);

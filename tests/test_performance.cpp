@@ -33,7 +33,7 @@ int main() {
   std::string row;
   int count=0;
   while (std::getline(rows,row)) {
-    assert(std::count(row.begin(),row.end(),',')==40);
+    assert(std::count(row.begin(),row.end(),',')==37);
     ++count;
   }
   assert(count==48);

@@ -3,7 +3,7 @@
 #include "bitmap_font.hpp"
 #include "pack_glyphs.hpp"
 #include "scene/decoration.hpp"
-#include "scene/primitive.hpp"
+#include "io/obj_scene.hpp"
 #include "io/obj_model.hpp"
 #include <cctype>
 #include <string_view>
@@ -347,8 +347,6 @@ bool Renderer::init(const std::string& asset_dir, std::string& error) {
   upload(backdrop_quad_,quad);
   upload(menu_ground_,menu_ground());
   for (int i=0;i<3;++i) upload(grid_rings_[i],grid_ring(i));
-  for (int i=0;i<primitive_count;++i)
-    upload_model(primitives_[i], make_primitive_mesh(static_cast<PrimitiveKind>(i)));
   TerrainMesh sky;
   append_box(sky,-1,-1,2,2,{1.f,.91f,.74f});
   for (auto& v : sky.vertices) {
@@ -358,7 +356,6 @@ bool Renderer::init(const std::string& asset_dir, std::string& error) {
   upload(menu_sky_,sky);
   packs_ = discover_art_packs(assets/"packs");
   layout_ = assets/"layouts"/"countryside.json";
-  try { layout_data_ = read_decoration_layout(layout_); } catch (const std::exception&) {}
   preference_ = assets.parent_path()/"selected_pack.txt";
   std::string preferred;
   std::ifstream settings(preference_);
@@ -412,7 +409,6 @@ bool Renderer::activate_pack(int index, std::string& error) {
     }
   }
   PropBuffers props;
-  std::map<std::string, std::vector<ModelVertex>> raw_models;
   try {
     auto stage = [&](PropBuffer& gpu, const std::vector<TerrainVertex>& vertices) {
       gl_.gen_buffers(1,&gpu.vertex);
@@ -442,14 +438,6 @@ bool Renderer::activate_pack(int index, std::string& error) {
         stage(props.duck,meshes.duck);
       }
     }
-    auto stage_model = [&](const std::string& slot, const ArtPack& source) {
-      if (props.models.count(slot)) return;
-      auto model = read_obj_model(source.models.at(slot), source.directory);
-      upload_model(props.models[slot], model);
-      raw_models.emplace(slot, std::move(model));
-    };
-    for (const auto& entry : pack.models) stage_model(entry.first, pack);
-    for (const auto& entry : packs_.front().models) stage_model(entry.first, packs_.front());
   } catch (const std::exception& ex) {
     release_decorations(props);
     gl_.delete_textures(staged.size(),staged.data());
@@ -458,7 +446,6 @@ bool Renderer::activate_pack(int index, std::string& error) {
   }
   std::swap(props,decorations_);
   tile_lods_.clear();
-  models_.swap(raw_models);
   release_decorations(props);
   backdrop_aspect_=aspect;
   textures_.swap(staged);
@@ -1504,10 +1491,6 @@ bool Renderer::capture_thumbnail(const CreativeMapData& map,CreativeThumbnail& t
   gl_.uniform1(terrain_unlit_,0);
   gl_.uniform3(diffuse_,1,1,1);
   gl_.uniform1(specular_,0);
-  const auto light=map.lighting.normalized_direction();
-  gl_.uniform3(terrain_light_dir_,light[0],light[1],light[2]);
-  gl_.uniform3(terrain_light_color_,map.lighting.color[0],map.lighting.color[1],map.lighting.color[2]);
-  gl_.uniform1(terrain_light_intensity_,map.lighting.intensity);
   Camera camera;
   if (map.board.empty()) {
     camera.target={0,0,0};
@@ -1524,20 +1507,8 @@ bool Renderer::capture_thumbnail(const CreativeMapData& map,CreativeThumbnail& t
   gl_.uniform_matrix(terrain_mvp_,1,GL_FALSE,mvp.data());
   gl_.uniform3(eye_,camera.target[0]+view[2]*camera.distance,
                view[6]*camera.distance,camera.target[2]+view[10]*camera.distance);
-  editor_preview_=map.board;
-  editor_extras_.clear();
-  for (const auto& piece : map.board) {
-    if (piece.tile.template_index<base_template_count) continue;
-    auto parts=default_scene_objects(piece.tile,piece.coord,layout_data_,true);
-    editor_extras_.insert(editor_extras_.end(),parts.begin(),parts.end());
-  }
   upload_board(map.board);
-  draw_board(map.board,nullptr);
-  Creative preview;
-  preview.board=map.board;
-  preview.objects=map.objects;
-  preview.panel=BuildPanel::Map;
-  draw_objects(preview);
+  draw_board(map.board,mvp,height*f);
   CreativeThumbnail result;
   result.width=width;
   result.height=height;
@@ -1571,14 +1542,15 @@ bool Renderer::capture_screenshot(int width, int height, std::vector<unsigned ch
   return true;
 }
 
-bool Renderer::scene_models(std::map<std::string, std::vector<ModelVertex>>& models,
-                            std::string& error) const {
-  if (models_.empty()) {
-    error = "No decoration models loaded";
+bool Renderer::export_scene(const std::filesystem::path& path,
+                            const std::vector<PlacedTile>& board) const {
+  try {
+    const auto scenery=build_decorations(layout_,packs_[active_pack_],packs_.front());
+    std::string error;
+    return export_creative_obj(path,board,scenery,error);
+  } catch (const std::exception&) {
     return false;
   }
-  models = models_;
-  return true;
 }
 
 void Renderer::draw_library(const Creative& e,int width,int height) {
@@ -1657,10 +1629,6 @@ void Renderer::draw_editor(const AppState& state, const Camera& camera, int widt
   gl_.uniform1(terrain_scale_,1);
   gl_.uniform3(terrain_tint_,1,1,1);
   gl_.uniform3(terrain_offset_,0,0,0);
-  const auto light = e.lighting.normalized_direction();
-  gl_.uniform3(terrain_light_dir_,light[0],light[1],light[2]);
-  gl_.uniform3(terrain_light_color_,e.lighting.color[0],e.lighting.color[1],e.lighting.color[2]);
-  gl_.uniform1(terrain_light_intensity_,e.lighting.intensity);
   if (e.browsing() || e.panel==BuildPanel::Assign) {
     gl_.uniform_matrix(terrain_mvp_,1,GL_FALSE,ui_identity.data());
     draw_library(e,width,height);
@@ -1692,7 +1660,6 @@ void Renderer::draw_editor(const AppState& state, const Camera& camera, int widt
   if (cached_brush_!=preview.template_index || cached_rotation_!=preview.rotation || editor_edges_!=preview.edges ||
       cached_revision_!=e.revision || !(cached_cursor_==cell)) {
     editor_preview_=e.preview_board();
-    editor_extras_=e.preview_extras(editor_preview_);
     upload_board(editor_preview_);
     cached_revision_=e.revision;
     cached_cursor_=cell;
@@ -1706,8 +1673,7 @@ void Renderer::draw_editor(const AppState& state, const Camera& camera, int widt
                camera.target[2]+view[10]*camera.distance);
   gl_.uniform3(terrain_offset_,0,0,0);
   gl_.uniform1(terrain_unlit_,0);
-  draw_board(editor_preview_, nullptr);
-  draw_objects(e);
+  draw_board(editor_preview_, mvp, height*f);
   if (e.photo_mode) return;
   gl_.uniform1(terrain_rotation_,0);
   gl_.uniform1(terrain_unlit_,1);
@@ -1737,39 +1703,6 @@ void Renderer::draw_editor(const AppState& state, const Camera& camera, int widt
   if (e.save_error) sign_text(hud,title_glyphs_,U"快捷栏保存失败",0,.68f,.004f,aspect,pine);
   else if (!state.creative_message.empty())
     sign_text(hud,title_glyphs_,state.creative_message,0,.68f,.0040f,aspect,pine);
-  if (e.panel==BuildPanel::ConfirmDelete) {
-    rounded_panel(hud,-.72f,-.26f,1.44f,.52f,.06f,aspect,pine);
-    sign_text(hud,title_glyphs_,U"删除地块及绑定物件？",0,.12f,.0046f,aspect,honey);
-    sign_text(hud,title_glyphs_,U"确认后可用撤销恢复",0,-.05f,.0036f,aspect,parchment);
-#ifdef _WIN32
-    sign_text(hud,title_glyphs_,U"ENTER 删除    ESC 取消",0,-.17f,.0036f,aspect,parchment);
-#else
-    sign_text(hud,title_glyphs_,U"A 删除    B 取消",0,-.17f,.0036f,aspect,parchment);
-#endif
-    upload(hud_gpu_,hud);
-    draw_mesh(hud_gpu_,false);
-    gl_.enable(GL_DEPTH_TEST);
-    return;
-  }
-  if (e.panel==BuildPanel::ReplaceChoice) {
-    rounded_panel(hud,-.76f,-.36f,1.52f,.72f,.06f,aspect,pine);
-    sign_text(hud,title_glyphs_,U"替换地块布景",0,.23f,.0048f,aspect,honey);
-    const std::u32string_view options[]={U"保留当前布景",U"使用新地块默认布景",U"取消"};
-    for (int i=0;i<3;++i) {
-      const float y=.09f-.16f*i;
-      if (e.replace_choice==i) rounded_panel(hud,-.71f,y-.07f,1.42f,.14f,.03f,aspect,honey);
-      sign_text(hud,title_glyphs_,options[i],0,y,.0040f,aspect,e.replace_choice==i?pine:parchment);
-    }
-#ifdef _WIN32
-    sign_text(hud,title_glyphs_,U"上下选择    ENTER 确认    ESC 取消",0,-.32f,.0032f,aspect,parchment);
-#else
-    sign_text(hud,title_glyphs_,U"上下选择    A 确认    B 取消",0,-.32f,.0034f,aspect,parchment);
-#endif
-    upload(hud_gpu_,hud);
-    draw_mesh(hud_gpu_,false);
-    gl_.enable(GL_DEPTH_TEST);
-    return;
-  }
   if (e.panel==BuildPanel::Tools) {
     const int first=static_cast<int>(e.first_tool());
     const int count=static_cast<int>(BuildTool::Screenshot)+1-first;
@@ -1857,33 +1790,13 @@ void Renderer::draw_editor(const AppState& state, const Camera& camera, int widt
 void Renderer::release_decorations(PropBuffers& buffers) {
   for (auto& level : buffers.tiles)
     for (auto& entry : level) gl_.delete_buffers(1,&entry.second.vertex);
-  for (auto& entry : buffers.models) gl_.delete_buffers(1,&entry.second.vertex);
   gl_.delete_buffers(1,&buffers.village.vertex);
   gl_.delete_buffers(1,&buffers.duck.vertex);
   buffers = {};
 }
 
-void Renderer::upload_model(PropBuffer& gpu, const std::vector<ModelVertex>& model) {
-  std::vector<TerrainVertex> vertices;
-  vertices.reserve(model.size());
-  for (const auto& v : model)
-    vertices.push_back({{v.position[0], v.position[1], v.position[2]},
-                        {v.position[0], v.position[2]},
-                        {v.normal[0], v.normal[1], v.normal[2]},
-                        {v.color[0], v.color[1], v.color[2]}});
-  gl_.gen_buffers(1, &gpu.vertex);
-  gl_.bind_buffer(GL_ARRAY_BUFFER, gpu.vertex);
-  if (stats_) stats_->uploads+=vertices.size() * sizeof(TerrainVertex);
-  gl_.buffer_data(GL_ARRAY_BUFFER, vertices.size() * sizeof(TerrainVertex),
-                  vertices.data(), GL_STATIC_DRAW);
-  if (gl_.get_error() != GL_NO_ERROR) throw std::runtime_error("Model upload failed");
-  gpu.count = static_cast<GLsizei>(vertices.size());
-}
-
 void Renderer::shutdown() {
   release_decorations(decorations_);
-  for (auto& primitive : primitives_)
-    if (primitive.vertex) gl_.delete_buffers(1, &primitive.vertex);
   auto release = [&](GpuMesh& gpu) {
     if (gpu.index) gl_.delete_buffers(1, &gpu.index);
     if (gpu.vertex) gl_.delete_buffers(1, &gpu.vertex);
@@ -2016,79 +1929,32 @@ void Renderer::upload_board(const std::vector<PlacedTile>& placed) {
   }
 }
 
-void Renderer::draw_objects(const Creative& e) {
-  auto draw_object = [&](const SceneObject& object) {
-    const PropBuffer* props = nullptr;
-    if (object.kind == ObjectKind::Primitive) {
-      const int index = static_cast<int>(object.primitive);
-      if (index >= 0 && index < primitive_count) props = &primitives_[index];
-    } else {
-      const auto found = decorations_.models.find(object.resource);
-      if (found != decorations_.models.end()) props = &found->second;
-    }
-    if (!props || !props->count) return;
-    const auto world = object_transform(object, editor_preview_);
-    gl_.uniform3(terrain_offset_, world.position[0], world.position[1], world.position[2]);
-    gl_.uniform1(terrain_rotation_, world.rotation);
-    gl_.uniform1(terrain_scale_, world.scale);
-    gl_.uniform3(terrain_tint_, object.color[0], object.color[1], object.color[2]);
-    int texture = -1;
-    if (object.texture == "G") texture = 0;
-    else if (object.texture == "F") texture = 1;
-    else if (object.texture == "W") texture = 2;
-    else if (object.texture == "V") texture = 3;
-    const bool use_texture = texture >= 0 && textures_[texture];
-    gl_.uniform1(terrain_textured_, use_texture ? 1.f : 0.f);
-    if (use_texture) gl_.bind_texture(GL_TEXTURE_2D, textures_[texture]);
-    gl_.uniform3(diffuse_, 1, 1, 1);
-    gl_.uniform1(specular_, object.specular);
-    bind_vertices(props->vertex);
-    if (stats_) stats_->group=FrameStats::Objects;
-    if (stats_) stats_->draw(props->count);
-    if (stats_) stats_->group=FrameStats::Interface;
-    gl_.draw_arrays(GL_TRIANGLES, 0, props->count);
-  };
-  for (const auto& object : e.objects)
-    if (!e.hidden_by_preview(object)) draw_object(object);
-  for (const auto& object : editor_extras_) draw_object(object);
-  gl_.uniform3(terrain_offset_, 0, 0, 0);
-  gl_.uniform1(terrain_rotation_, 0);
-  gl_.uniform1(terrain_scale_, 1);
-  gl_.uniform3(terrain_tint_, 1, 1, 1);
-  gl_.uniform1(terrain_textured_, 0);
-  gl_.uniform3(diffuse_, 1, 1, 1);
-  gl_.uniform1(specular_, 0);
-}
-
-void Renderer::draw_board(const std::vector<PlacedTile>& pieces, const Matrix* decoration_mvp,
+void Renderer::draw_board(const std::vector<PlacedTile>& pieces, const Matrix& mvp,
                           float diameter_scale) {
   if (stats_) stats_->group=FrameStats::Terrain;
   for (std::size_t i=0; i<board_batch_count_; ++i) draw_mesh(board_batches_[i], true);
   if (stats_) stats_->group=FrameStats::Props;
-  if (decoration_mvp) {
-    const auto& mvp=*decoration_mvp;
-    const bool use_lod=!decorations_.tiles[1].empty();
-    tile_lods_.resize(pieces.size(),-1);
-    for (std::size_t i=0;i<pieces.size();++i) {
-      const auto& placed=pieces[i];
-      const auto pose=decoration_pose(placed.tile,placed.tile.landmark_id());
-      const auto& full=decorations_.tiles[0].at(pose.key);
-      const float x=1.7320508f*(placed.coord.q+.5f*placed.coord.r), z=1.5f*placed.coord.r;
-      const float depth=mvp[3]*x+mvp[7]*.14f+mvp[11]*z+mvp[15];
-      int& level=tile_lods_[i];
-      level=use_lod ? decoration_lod(diameter_scale/std::max(.001f,depth),level) : 0;
-      if (!full.bounds.intersects(mvp,x,z)) continue;
-      const auto& props=level==0 ? full : decorations_.tiles[level].at(pose.key);
-      if (stats_) ++stats_->lod_tiles[level];
-      gl_.uniform3(terrain_offset_,x,0,z);
-      gl_.uniform1(terrain_rotation_,pose.rotation*1.04719755f);
-      draw_props(props);
-    }
+  const bool use_lod=!decorations_.tiles[1].empty();
+  tile_lods_.resize(pieces.size(),-1);
+  for (std::size_t i=0;i<pieces.size();++i) {
+    const auto& placed=pieces[i];
+    const auto pose=decoration_pose(placed.tile,placed.tile.landmark_id());
+    const auto& full=decorations_.tiles[0].at(pose.key);
+    const float x=1.7320508f*(placed.coord.q+.5f*placed.coord.r), z=1.5f*placed.coord.r;
+    const float depth=mvp[3]*x+mvp[7]*.14f+mvp[11]*z+mvp[15];
+    int& level=tile_lods_[i];
+    level=use_lod ? decoration_lod(diameter_scale/std::max(.001f,depth),level) : 0;
+    if (!full.bounds.intersects(mvp,x,z)) continue;
+    const auto& props=level==0 ? full : decorations_.tiles[level].at(pose.key);
+    if (stats_) ++stats_->lod_tiles[level];
+    gl_.uniform3(terrain_offset_,x,0,z);
+    gl_.uniform1(terrain_rotation_,pose.rotation*1.04719755f);
+    draw_props(props);
   }
   for (const auto& shore : shores_) {
     gl_.uniform3(terrain_offset_,1.7320508f*(shore.coord.q+.5f*shore.coord.r),0,1.5f*shore.coord.r);
     // A joined candidate is appended after the placed board and keeps LOD0.
-    const int level=decoration_mvp && shore.tile<pieces.size() ? tile_lods_[shore.tile] : 0;
+    const int level=shore.tile<pieces.size() ? tile_lods_[shore.tile] : 0;
     gl_.uniform1(terrain_rotation_,shore.rotation*1.04719755f);
     draw_props(decorations_.tiles[level].at(shore.key));
   }
@@ -2176,7 +2042,7 @@ void Renderer::draw_normal(const NormalFlow& flow, const Camera& source, int wid
   const int margin = std::max(6, height / 40);
   if (game) {
     prepare_tiles(*game, joined);
-    draw_board(game->board(), &mvp, height*f);
+    draw_board(game->board(), mvp, height*f);
     if (entrance.rise() < .68f) return;
     TerrainMesh markers;
     if (settled && flow.page()!=NormalPage::Review && game->highlight_tasks()) {

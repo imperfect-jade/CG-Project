@@ -1,7 +1,6 @@
 #include "app/creative.hpp"
 #include "io/image_png.hpp"
 #include "io/obj_scene.hpp"
-#include "scene/primitive.hpp"
 
 #include <cassert>
 #include <chrono>
@@ -179,7 +178,7 @@ void test_obj_scene() {
       << "mtllib mesh.mtl\nusemtl sample\nv 0 0 0\nv 1 0 0\nv 0 1 0\nv 1 1 0\nf 1 2 3 4\n";
   assert(!read_scene_obj(folder / "quad.obj", vertices, error));
 
-  // Export covers the board, primitives and loaded decoration models.
+  // Export the board with its fixed tile scenery.
   const auto export_path = folder / "scene-01.obj";
   assert(next_scene_obj_path(folder) == export_path);
   assert(write_scene_obj(folder / "scene-03.obj", {triangle_part(color)}, error));
@@ -187,21 +186,12 @@ void test_obj_scene() {
   Creative e;
   e.start({});
   assert(e.place());
-  SceneObject primitive;
-  primitive.id = 1;
-  primitive.kind = ObjectKind::Primitive;
-  primitive.primitive = PrimitiveKind::Sphere;
-  primitive.resource = "primitive.sphere";
-  e.objects.push_back(primitive);
-  SceneObject model;
-  model.id = 2;
-  model.kind = ObjectKind::Model;
-  model.resource = "tree.broadleaf";
-  model.position = {.4f, .2f, -.2f};
-  e.objects.push_back(model);
-  std::map<std::string, std::vector<ModelVertex>> models;
-  models["tree.broadleaf"] = make_primitive_mesh(PrimitiveKind::Cylinder);
-  assert(export_creative_obj(export_path, e.board, e.objects, models, error));
+  DecorationMeshes scenery;
+  for (const auto& v : triangle_part(color).vertices) {
+    scenery.tiles["GGGGGG"].push_back({{v.position[0], v.position[1], v.position[2]},
+        {}, {0, 0, 1}, {color[0], color[1], color[2]}});
+  }
+  assert(export_creative_obj(export_path, e.board, scenery, error));
   assert(fs::exists(folder / "scene-01.mtl"));
   std::vector<ModelVertex> exported;
   assert(read_scene_obj(export_path, exported, error));
@@ -211,13 +201,11 @@ void test_obj_scene() {
            std::isfinite(vertex.position[2]));
   }
 
-  // A model without loaded mesh data still exports its board and primitives.
-  models.clear();
-  const auto partial_path = folder / "partial.obj";
-  assert(export_creative_obj(partial_path, e.board, e.objects, models, error));
-  std::vector<ModelVertex> partial;
-  assert(read_scene_obj(partial_path, partial, error) && partial.size() < exported.size());
-  assert(!export_creative_obj(folder / "nothing.obj", {}, {}, models, error));
+  const auto plain_path = folder / "plain.obj";
+  assert(export_creative_obj(plain_path, e.board, {}, error));
+  std::vector<ModelVertex> plain;
+  assert(read_scene_obj(plain_path, plain, error) && plain.size()+3 == exported.size());
+  assert(!export_creative_obj(folder / "nothing.obj", {}, {}, error));
 
   std::error_code ec;
   fs::remove_all(folder, ec);
