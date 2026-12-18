@@ -1021,17 +1021,12 @@ void Renderer::draw_save_prompt(const NormalFlow& flow,int width,int height) {
   panel={};
   rounded_panel(panel,-.625f,-.639f,1.25f,1.265f,.07f,aspect,pine);
   rounded_panel(panel,-.61f,-.60f,1.22f,1.21f,.06f,aspect,parchment);
-  using P=NormalFlow::Prompt;
-  const auto action=flow.prompt();
   auto label=[&](std::u32string_view text,float y,float px,Color color) {
     sign_text(panel,title_glyphs_,text,0,y,px,aspect,color);
   };
-  label(action==P::Menu?U"返回主菜单前保存？":action==P::Quit?U"退出游戏前保存？":
-        action==P::New?U"新开局前保存？":U"读档前保存？",.448f,.0056f,pine);
-  label(!flow.message().empty()?flow.message():action==P::Menu?U"本次运行仍可继续当前对局":
-        U"不保存将丢失当前未存进度",.266f,.00395f,{.55f,.26f,.12f});
-  const bool exit=action==P::Menu || action==P::Quit;
-  const char32_t* choices[]={exit?U"保存并退出":U"保存并切换",exit?U"不保存退出":U"不保存切换",U"取消"};
+  label(U"退出对局前保存？",.448f,.0056f,pine);
+  label(flow.message().empty()?U"不保存将丢弃未存进度":flow.message(),.266f,.00395f,{.55f,.26f,.12f});
+  constexpr const char32_t* choices[]={U"保存并退出",U"不保存退出",U"取消"};
   for (int i=0;i<3;++i) {
     const float y=.052f-i*.224f;
     const bool selected=i==flow.choice();

@@ -18,15 +18,12 @@ int main() {
   assert(!flow.choosing_game());
   flow.pause_move(2);
   assert(!flow.pause_confirm() && flow.prompt()==NormalFlow::Prompt::Menu);
-  flow.move_choice(1);
-  assert(flow.resolve()==NormalFlow::Prompt::Menu);
+  flow.pause_move(1);
+  assert(flow.pause_confirm());
+  assert(!flow.game() && !flow.asking() && !flow.can_continue());
   flow.enter();
-  assert(flow.entry_count() == 4);
-  flow.entry_confirm(99); // Continue does not replace the live session.
-  assert(flow.page() == NormalPage::Playing && flow.game()->remaining() >= 19);
-
-  flow.enter();
-  flow.entry_move(2); // From Continue to Seed Entry.
+  assert(flow.entry_count()==3);
+  flow.entry_move(1);
   flow.entry_confirm(99);
   assert(flow.page() == NormalPage::SeedEntry);
   assert(flow.choosing_game());
@@ -38,35 +35,13 @@ int main() {
   flow.seed_change_digit(1);
   assert(flow.seed_text() == "01000000");
   flow.seed_confirm();
-  assert(flow.prompt() == NormalFlow::Prompt::New);
-  assert(flow.choosing_game());
-  assert(flow.game()->seed() == 12345678);
-  flow.back();
-  assert(flow.page() == NormalPage::SeedEntry);
-  flow.seed_confirm();
-  flow.move_choice(1);
-  flow.resolve();
-  assert(flow.page() == NormalPage::Playing);
-  assert(flow.game()->seed() == 1000000);
-  assert(flow.game()->remaining() == 20);
-
-  flow.enter();
-  flow.entry_move(2);
-  flow.entry_confirm(0);
-  assert(flow.page() == NormalPage::SeedEntry);
-  flow.seed_confirm();
-  assert(flow.prompt() == NormalFlow::Prompt::New);
-  flow.move_choice(1);
-  flow.resolve();
-  assert(flow.game()->seed() == 0);
-
+  assert(flow.page()==NormalPage::Playing && flow.game()->seed()==1000000);
+  assert(flow.game()->remaining()==20 && !flow.asking());
   flow.enter();
   flow.entry_move(1);
-  flow.entry_confirm(42);
-  assert(flow.prompt() == NormalFlow::Prompt::New && flow.game()->seed() == 0);
-  flow.move_choice(1);
-  flow.resolve();
-  assert(flow.game()->seed() == 42 && flow.game()->remaining() == 20);
+  flow.entry_confirm(0);
+  flow.seed_confirm();
+  assert(flow.game()->seed()==0 && !flow.asking());
 
   // In rule v5 this seed earns more tiles on the final placement in a straight line.
   NormalFlow rewarded;

@@ -17,7 +17,7 @@ void NormalFlow::refresh() {
 }
 
 bool NormalFlow::can_continue() const {
-  return game_ || std::any_of(saves_.begin(),saves_.end(),[](const auto& s){
+  return std::any_of(saves_.begin(),saves_.end(),[](const auto& s){
     return !s.finished && s.error.empty();
   });
 }
@@ -46,19 +46,13 @@ void NormalFlow::load(int index) {
   const auto counted=counted_.find(key);
   message_=NormalSave::read(entry.path,restored,view,profile_,counted==counted_.end()?0:counted->second);
   if (!message_.empty()) { page_=NormalPage::Saves; selected_=index; return; }
-  if (!restored.current()) {
-    review_=std::move(restored);
-    review_camera_=view;
-    page_=NormalPage::Review;
-    return;
-  }
   game_=std::move(restored);
   slot_=entry.path;
   camera_=view;
   mark_saved();
   notice_index_=game_->discoveries().size();
   notice_time_=0;
-  page_=NormalPage::Playing;
+  page_=game_->current()?NormalPage::Playing:NormalPage::Review;
 }
 
 void NormalFlow::select_save(int step) {
@@ -82,14 +76,13 @@ void NormalFlow::confirm_save() {
     prompt_=Prompt::None;
     std::error_code ec;
     if (!fs::remove(entry.path,ec)) { message_=U"删除失败"; return; }
-    if (slot_==entry.path) { slot_.clear(); dirty_=true; }
     counted_.erase(entry.path.stem().string());
     if (!profile_path_.empty()) profile_error_=!save_profile(profile_path_,profile_,&counted_);
     message_={};
     refresh();
     entry_selection_=entry_count()-1;
   } else if (!entry.error.empty()) message_=entry.error;
-  else if (entry.finished || !ask(Prompt::Load)) load(selected_);
+  else load(selected_);
 }
 
 void NormalFlow::open_profile(const std::filesystem::path& path) {
@@ -113,6 +106,10 @@ void NormalFlow::advance_notice(float seconds) {
 }
 
 void NormalFlow::enter() {
+  game_.reset();
+  slot_.clear();
+  dirty_=false;
+  prompt_=Prompt::None;
   message_={};
   page_ = NormalPage::Entry;
   entry_selection_ = 0;
@@ -126,15 +123,13 @@ void NormalFlow::entry_move(int steps) {
 void NormalFlow::entry_confirm(std::uint32_t auto_seed) {
   const int choice = entry_selection_ - (can_continue() ? 1 : 0);
   if (choice < 0) {
-    if (game_) page_=NormalPage::Playing;
-    else for (int i=0;i<int(saves_.size());++i)
+    for (int i=0;i<int(saves_.size());++i)
       if (!saves_[i].finished && saves_[i].error.empty()) { load(i); break; }
   } else if (choice==2) {
     selected_=0;
     page_=NormalPage::Saves;
   } else if (choice == 0) {
-    pending_seed_ = auto_seed;
-    if (!ask(Prompt::New)) confirm_new();
+    start_game(auto_seed);
   } else {
     seed_digits_ = {};
     seed_digit_index_ = 0;
@@ -157,33 +152,42 @@ void NormalFlow::seed_change_digit(int steps) {
 }
 
 void NormalFlow::seed_confirm() {
-  pending_seed_ = 0;
-  for (int digit : seed_digits_) pending_seed_ = pending_seed_ * 10 + static_cast<std::uint32_t>(digit);
-  if (!ask(Prompt::New)) confirm_new();
+  std::uint32_t seed=0;
+  for (int digit : seed_digits_) seed=seed*10+digit;
+  start_game(seed);
 }
 
-void NormalFlow::confirm_new() {
-  slot_.clear();
+void NormalFlow::start_game(std::uint32_t seed) {
   camera_={};
   dirty_=true;
   game_.emplace();
-  game_->new_game(pending_seed_,profile_);
+  game_->new_game(seed,profile_);
   notice_index_ = 0;
   notice_time_ = 0;
   page_ = NormalPage::Playing;
 }
 
 void NormalFlow::pause_move(int steps) {
-  pause_selection_ = (pause_selection_ + steps + 3) % 3;
+  int& row=asking()?choice_:pause_selection_;
+  row=(row+steps+3)%3;
 }
 
 bool NormalFlow::pause_confirm() {
-  if (pause_selection_ == 0) {
-    page_ = NormalPage::Playing;
+  if (asking()) {
+    if (choice_==2) { back(); return false; }
+    if (choice_==0 && !save()) return false;
+  } else if (pause_selection_==0) {
+    page_=NormalPage::Playing;
+    return false;
+  } else if (pause_selection_==1) {
+    save();
+    return false;
+  } else if (dirty_) {
+    prompt_=Prompt::Menu;
+    choice_=0;
+    message_={};
     return false;
   }
-  if (pause_selection_==1) { save(); return false; }
-  if (ask(Prompt::Menu)) return false;
   enter();
   return true;
 }
@@ -203,40 +207,10 @@ void NormalFlow::capture_view(const Camera& camera) {
          game_->current()->rotation!=saved_rotation_ || game_->highlight_tasks()!=saved_highlight_;
 }
 
-bool NormalFlow::ask(Prompt action) {
-  if (!game_ || !dirty_) return false;
-  prompt_=action;
-  choice_=0;
-  message_={};
-  return true;
-}
-
-bool NormalFlow::request_quit(const Camera& camera) {
-  if (page_==NormalPage::Playing) capture_view(camera);
-  return !ask(Prompt::Quit);
-}
-
-NormalFlow::Prompt NormalFlow::resolve() {
-  if (choice_==2) { cancel(); return Prompt::None; }
-  // Saving can reorder the list. Keep the chosen file, not its row.
-  const auto action=prompt_;
-  const auto target=action==Prompt::Load ? saves_[selected_].path : fs::path{};
-  if (choice_==0 && !save()) return Prompt::None;
-  cancel();
-  if (action==Prompt::Menu) enter();
-  if (action==Prompt::New) confirm_new();
-  if (action==Prompt::Load) {
-    const auto it=std::find_if(saves_.begin(),saves_.end(),[&](const auto& s){return s.path==target;});
-    if (it==saves_.end()) message_=U"存档不存在";
-    else load(int(it-saves_.begin()));
-  }
-  return action;
-}
-
 void NormalFlow::back(const Camera& camera) {
-  if (asking()) { cancel(); return; }
+  if (asking()) { prompt_=Prompt::None; message_={}; return; }
   if (page_==NormalPage::Review) {
-    review_.reset();
+    game_.reset();
     page_=NormalPage::Saves;
     return;
   }
@@ -246,7 +220,6 @@ void NormalFlow::back(const Camera& camera) {
     return;
   }
   if (page_ == NormalPage::Finished) {
-    game_.reset();
     enter();
   } else if (page_ == NormalPage::SeedEntry) enter();
   else if (page_ == NormalPage::Playing) {

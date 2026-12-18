@@ -28,15 +28,11 @@ class NormalFlow {
   int entry_count() const { return can_continue() ? 4 : 3; }
   const auto& saves() const { return saves_; }
   int selected() const { return selected_; }
-  const Camera& camera() const { return review_ ? review_camera_ : camera_; }
+  const Camera& camera() const { return camera_; }
   bool viewing() const { return page_==NormalPage::Playing || page_==NormalPage::Review; }
-  enum class Prompt { None, Delete, Load, New, Menu, Quit };
-  bool asking() const { return prompt_!=Prompt::None && prompt_!=Prompt::Delete; }
-  bool request_quit(const Camera& camera);
+  enum class Prompt { None, Delete, Menu };
+  bool asking() const { return prompt_==Prompt::Menu; }
   int choice() const { return choice_; }
-  void move_choice(int step) { choice_=(choice_+step+3)%3; }
-  void cancel() { prompt_=Prompt::None; message_={}; }
-  Prompt resolve();
   Prompt prompt() const { return prompt_; }
   std::u32string_view message() const { return message_; }
   void select_save(int step);
@@ -47,8 +43,8 @@ class NormalFlow {
   int pause_selection() const { return pause_selection_; }
   int seed_digit_index() const { return seed_digit_index_; }
   std::string seed_text() const;
-  const GameSession* game() const { return review_ ? &*review_ : game_ ? &*game_ : nullptr; }
-  GameSession* game() { return review_ ? &*review_ : game_ ? &*game_ : nullptr; }
+  const GameSession* game() const { return game_ ? &*game_ : nullptr; }
+  GameSession* game() { return game_ ? &*game_ : nullptr; }
 
   void entry_move(int steps);
   void entry_confirm(std::uint32_t auto_seed);
@@ -70,8 +66,7 @@ class NormalFlow {
   int selected_=0;
   Prompt prompt_=Prompt::None;
   std::u32string_view message_;
-  Camera camera_,review_camera_;
-  std::optional<GameSession> review_;
+  Camera camera_;
   PlayerProfile profile_;
   std::filesystem::path profile_path_;
   bool profile_error_ = false;
@@ -83,9 +78,7 @@ class NormalFlow {
   int pause_selection_ = 0;
   std::array<int, 8> seed_digits_{};
   int seed_digit_index_ = 0;
-  std::uint32_t pending_seed_ = 0;
-  void confirm_new();
-  bool ask(Prompt);
+  void start_game(std::uint32_t seed);
   void capture_view(const Camera&);
   void mark_saved();
   bool dirty_=false;
