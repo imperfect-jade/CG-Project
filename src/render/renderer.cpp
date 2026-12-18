@@ -1778,14 +1778,16 @@ void Renderer::draw_editor(const AppState& state, const Camera& camera, int widt
                                       e.river_snap?U"关闭河流吸附":U"开启河流吸附",U"摄影模式",U"保存世界",
                                       U"导出 OBJ",U"截图"};
     const int rows=(count+1)/2;
-    rounded_panel(hud,-.90f,-.88f,1.80f,1.72f,.06f,aspect,pine);
-    sign_text(hud,title_glyphs_,occupied?U"地块操作":U"建造工具",-.65f,.75f,.0046f,aspect,honey);
+    constexpr float step=.15f;
+    const float height=.33f+step*rows;
+    rounded_panel(hud,-.90f,-height*.5f,1.80f,height,.06f,aspect,pine);
+    sign_text(hud,title_glyphs_,occupied?U"地块操作":U"建造工具",-.65f,height*.5f-.12f,.0046f,aspect,honey);
     for (int i=first;i<first+count;++i) {
       const auto action=static_cast<BuildTool>(i);
       const int offset=i-first;
       const int col=offset/rows, row=offset%rows;
       const float cx=col==0?-.44f:.44f;
-      const float y=.60f-.132f*row;
+      const float y=height*.5f-.30f-step*row;
       const bool active=e.tool==action;
       const bool enabled=e.enabled(action);
       if (active) rounded_panel(hud,cx-.34f,y-.064f,.68f,.128f,.028f,aspect,enabled?honey:ink);

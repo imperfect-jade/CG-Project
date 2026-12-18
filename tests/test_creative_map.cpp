@@ -1,4 +1,5 @@
 #include "io/creative_map.hpp"
+#include "app/creative.hpp"
 
 #include <cassert>
 #include <chrono>
@@ -94,6 +95,22 @@ int main() {
          same(loaded.camera.target[2], -.6f) &&
          same(loaded.camera.azimuth, .7f) &&
          same(loaded.camera.distance, 12.5f));
+
+  // Retired controls must not strip legacy models, materials or lighting on re-save.
+  Creative editor;
+  editor.start({});
+  editor.restore(loaded);
+  editor.cursor = {3, 0};
+  assert(editor.place());
+  editor.undo();
+  const auto copy = folder / "resaved.hcw";
+  assert(CreativeMapStore::write(copy, editor.snapshot(loaded.number, loaded.camera)));
+  auto contents = [](const fs::path& file) {
+    std::ifstream in(file, std::ios::binary);
+    return std::string(std::istreambuf_iterator<char>(in), {});
+  };
+  assert(contents(copy) == contents(path));
+  fs::remove(copy);
 
   // The second map is independent, numbered automatically, and sortable in a listing.
   const auto second_path = creative_world_path(folder, 2);
