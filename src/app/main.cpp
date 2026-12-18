@@ -85,7 +85,7 @@ int main(int argc, char** argv) {
   Music music;
   music.init(std::filesystem::u8path(assets));
   AppState state;
-  NormalFlow flow;
+  auto& flow=state.normal;
   const auto root=std::filesystem::u8path(assets).parent_path();
   std::filesystem::path smoke_creative;
   if (!smoke) {
@@ -328,7 +328,11 @@ int main(int argc, char** argv) {
              (event.key.keysym.sym==SDLK_ESCAPE || event.key.keysym.sym==SDLK_p)) ||
             (event.type==SDL_CONTROLLERBUTTONDOWN &&
              event.cbutton.button==(trimui_buttons ? SDL_CONTROLLER_BUTTON_A : SDL_CONTROLLER_BUTTON_B)))
-          state.editor.toggle_photo();
+          { if (state.read_only) back(); else state.editor.toggle_photo(); }
+        if (state.read_only && ((event.type==SDL_KEYDOWN && event.key.keysym.sym==SDLK_x) ||
+            (event.type==SDL_CONTROLLERBUTTONDOWN && event.cbutton.button==
+             (trimui_buttons?SDL_CONTROLLER_BUTTON_Y:SDL_CONTROLLER_BUTTON_X))))
+          state.editor.export_requested=true;
         if (event.type==SDL_KEYDOWN || event.type==SDL_CONTROLLERBUTTONDOWN ||
             event.type==SDL_CONTROLLERAXISMOTION) continue;
       }

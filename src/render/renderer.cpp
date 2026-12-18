@@ -1041,6 +1041,11 @@ void Renderer::draw_save_prompt(const NormalFlow& flow,int width,int height) {
   gl_.enable(GL_DEPTH_TEST);
 }
 
+static std::u32string digits(int value) {
+  const auto s=std::to_string(value);
+  return {s.begin(),s.end()};
+}
+
 void Renderer::draw_world_prompt(const AppState& state,int width,int height) {
   if (width<=0 || height<=0 || state.world_prompt==WorldPrompt::None) return;
   const float aspect=float(width)/height;
@@ -1075,14 +1080,21 @@ void Renderer::draw_world_prompt(const AppState& state,int width,int height) {
       state.worlds_selection<=static_cast<int>(state.worlds.size()))
     number=state.worlds[state.worlds_selection-1].number;
   const auto name=creative_world_name(number);
-  const bool remove=state.world_prompt==WorldPrompt::Delete;
-  const auto title=remove ? U"删除 "+name+U"？" : U"管理 "+name;
-  label(title,.448f,.0052f,pine);
-  label(!state.creative_message.empty()?state.creative_message:
-        remove?U"删除后无法恢复，地图文件与缩略图将一并移除":
-               U"复制会生成一个自动编号的新世界",.266f,.0037f,{.55f,.26f,.12f});
-  const std::u32string_view choices[]={remove?U"确认删除":U"复制世界",
-                                       remove?U"取消":U"删除世界",
+  const auto stats=state.normal.stats(number);
+  const bool unlock=state.world_prompt==WorldPrompt::Unlock;
+  const bool remove=unlock || state.world_prompt==WorldPrompt::Delete;
+  if (unlock) {
+    label(U"解除锁定  "+name,.49f,.0047f,pine);
+    label(U"永久清除全部挑战存档和纪录，保留原地图",.342f,.0033f,{.61f,.20f,.10f});
+    label(U"进行中 "+digits(stats.active)+U"  终局 "+digits(stats.finished)+U"  最高分 "+
+          (stats.best<0?U"无":digits(stats.best)),.213f,.00325f,ink);
+  } else {
+    label(remove ? U"删除 "+name+U"？" : U"管理 "+name,.448f,.0052f,pine);
+    label(stats.locked()?U"地图已锁定，可复制后编辑":remove?U"删除后无法恢复，地图文件与缩略图将一并移除":
+          U"复制会生成一个自动编号的新世界",.266f,.0037f,{.55f,.26f,.12f});
+  }
+  const std::u32string_view choices[]={unlock?U"确认清除":remove?U"确认删除":U"复制世界",
+                                       remove?U"取消":stats.locked()?U"解除锁定":U"删除世界",
                                        remove?U"":U"取消"};
   const int count=remove?2:3;
   const int selected=remove?state.world_delete_choice:state.world_manage_choice;
@@ -1195,7 +1207,8 @@ void Renderer::draw_menu(const AppState& state, const NormalFlow& flow, int widt
       std::ostringstream date,seed;
       date << std::put_time(std::localtime(&stamp),"%m/%d %H:%M");
       seed << std::setw(8) << std::setfill('0') << s.seed;
-      append_text(panel,date.str(),-.805f,y-.019f,.0064f,color);
+      append_text(panel,date.str(),-.805f,y+.005f,.0055f,color);
+      label(s.world?U"挑战 "+creative_world_name(s.world):U"普通",-.623f,y-.049f,.0029f,color);
       if (!s.error.empty()) { label(s.error,.20f,y,.004f,color); continue; }
       append_text(panel,seed.str(),-.265f,y-.019f,.0064f,color);
       append_text(panel,std::to_string(s.score),.135f,y-.019f,.0064f,color);
@@ -1260,6 +1273,7 @@ void Renderer::draw_menu(const AppState& state, const NormalFlow& flow, int widt
         label(U"空",cx,ty+th*.5f-.025f,.0045f,active?Color{.60f,.70f,.67f}:Color{.45f,.52f,.47f});
       const auto name=creative_world_name(entry.number);
       label(name,cx,y+.170f,.0040f,text_color);
+      if (flow.stats(entry.number).locked()) label(U"锁定",x+.104f,y+.39f,.00345f,text_color);
       if (!entry.error.empty()) {
         label(entry.error,cx,y+.088f,.00345f,active?Color{1,.74f,.62f}:Color{.61f,.20f,.10f});
       } else {

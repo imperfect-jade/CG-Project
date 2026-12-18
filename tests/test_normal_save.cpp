@@ -1,4 +1,4 @@
-#include "app/normal_flow.hpp"
+#include "app/app_state.hpp"
 #include <cassert>
 #include <chrono>
 #include <fstream>
@@ -133,6 +133,29 @@ int main() {
   auto reopened=open();
   reopened.entry_confirm(0);
   assert(reopened.game()->seed()==42 && reopened.game()->board().size()==1);
+  AppState state;
+  DeckSnapshot deck;
+  deck.counts[1]=27;
+  deck.counts[base_template_count]=3;
+  GameSession challenge;
+  assert(challenge.challenge(7,deck,11));
+  for (int i=0;i<6;++i) assert(challenge.place());
+  auto path=folder/"map.hh";
+  assert(NormalSave::write(path,challenge,camera));
+  state.normal.open_saves(folder);
+  assert(state.normal.stats(7).active==1);
+  GameSession loaded;
+  assert(NormalSave::read(path,loaded,camera,p).empty());
+  assert(loaded.world()==7 && loaded.deck()==deck);
+  while (loaded.current()) {
+    assert(loaded.current()->template_index==challenge.current()->template_index);
+    assert(loaded.place() && challenge.place() && loaded.score()==challenge.score());
+  }
+  assert(NormalSave::write(path,loaded,camera));
+  state.normal.open_saves(folder);
+  assert(state.normal.stats(7,11).seed_best==loaded.score());
+  assert(!state.normal.stats(8).locked());
+  assert(state.normal.unlock(7) && !fs::exists(path) && !state.normal.saves().empty());
   const auto bad=folder/"bad.hh";
   std::ofstream(bad)<<"HEX-NORMAL-1 999\n";
   assert(NormalSave::read(bad,*restored.game(),camera,p)==U"规则版本不匹配");

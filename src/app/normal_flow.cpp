@@ -9,11 +9,37 @@ void NormalFlow::open_saves(const fs::path& folder) {
   refresh();
 }
 
-void NormalFlow::refresh() {
+ChallengeStats NormalFlow::stats(int world,std::uint32_t seed) const {
+  ChallengeStats result;
+  // Entries are newest first. Keep the earliest equal high score.
+  for (const auto& s:saves_) {
+    if (s.world!=world || !world) continue;
+    if (!s.finished) { ++result.active; continue; }
+    ++result.finished;
+    if (!s.error.empty()) continue;
+    if (s.score>=result.best) { result.best=s.score; result.best_seed=s.seed; }
+    if (s.seed==seed) result.seed_best=std::max(result.seed_best,s.score);
+  }
+  return result;
+}
+
+bool NormalFlow::unlock(int world) {
+  if (world<=0) return false;
+  for (const auto& s:saves_) if (s.world==world) {
+    std::error_code ec;
+    fs::remove(s.path,ec);
+    if (ec) { refresh(); return false; }
+  }
+  return refresh() && !stats(world).locked();
+}
+
+bool NormalFlow::refresh() {
   std::error_code ec;
-  saves_=NormalSave::list(folder_,ec);
-  if (ec) message_=U"无法读取存档目录";
+  auto list=NormalSave::list(folder_,ec);
+  if (ec) { message_=U"无法读取存档目录"; return false; }
+  saves_=std::move(list);
   selected_=std::min(selected_,std::max(0,int(saves_.size())-1));
+  return true;
 }
 
 bool NormalFlow::can_continue() const {
@@ -76,8 +102,8 @@ void NormalFlow::confirm_save() {
     prompt_=Prompt::None;
     std::error_code ec;
     if (!fs::remove(entry.path,ec)) { message_=U"删除失败"; return; }
-    counted_.erase(entry.path.stem().string());
-    if (!profile_path_.empty()) profile_error_=!save_profile(profile_path_,profile_,&counted_);
+    if (!entry.world && counted_.erase(entry.path.stem().string()) && !profile_path_.empty())
+      profile_error_=!save_profile(profile_path_,profile_,&counted_);
     message_={};
     refresh();
     entry_selection_=entry_count()-1;
@@ -237,6 +263,10 @@ bool NormalFlow::place(const Camera& camera) {
   camera_=camera;
   dirty_=true;
   const bool saved=(!game_->current() || before!=game_->discoveries().size()) && save();
+  if (game_->world()) {
+    if (!game_->current()) page_=NormalPage::Finished;
+    return true;
+  }
   if (!slot_.empty()) {
     const auto key=slot_.stem().string();
     auto& turn=counted_[key];

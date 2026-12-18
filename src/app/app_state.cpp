@@ -66,7 +66,7 @@ void AppState::move_world_selection(int steps) {
 void AppState::move_world_prompt(int steps) {
   if (world_prompt == WorldPrompt::Manage)
     world_manage_choice = (world_manage_choice + steps + 3) % 3;
-  else if (world_prompt == WorldPrompt::Delete)
+  else if (world_prompt == WorldPrompt::Delete || world_prompt==WorldPrompt::Unlock)
     world_delete_choice = (world_delete_choice + steps + 2) % 2;
 }
 
@@ -124,6 +124,8 @@ bool AppState::open_world(int index, Camera& camera, const PlayerProfile& profil
   editor.start(profile);
   editor.restore(data);
   current_world = data.number;
+  read_only=normal.stats(current_world).locked();
+  if (read_only) editor.toggle_photo();
   current_world_path = entry.path;
   camera = data.camera;
   saved_edit_version = editor.edits();
@@ -144,6 +146,7 @@ bool AppState::continue_creative(Camera& camera, const PlayerProfile& profile) {
 }
 
 bool AppState::save_world(const Camera& camera, bool automatic) {
+  if (read_only || normal.stats(current_world).locked()) return false;
   if (current_world <= 0) {
     creative_message = automatic ? U"自动保存失败" : U"保存失败";
     return false;
@@ -216,6 +219,7 @@ bool AppState::duplicate_world(int index) {
 
 bool AppState::delete_world(int index) {
   if (index < 0 || index >= static_cast<int>(worlds.size())) return false;
+  if (normal.stats(worlds[index].number).locked()) return false;
   const auto path = worlds[index].path;
   std::error_code ec;
   if (!fs::remove(path, ec) || ec) {
@@ -233,7 +237,7 @@ bool AppState::delete_world(int index) {
 }
 
 void AppState::tick_creative(float seconds, const Camera& camera) {
-  if (screen != Screen::Editor) return;
+  if (screen != Screen::Editor || read_only) return;
   autosave_time += seconds;
   if (autosave_time < 180.f) return;
   autosave_time = 0.f;
@@ -241,6 +245,7 @@ void AppState::tick_creative(float seconds, const Camera& camera) {
 }
 
 void AppState::leave_editor(const PlayerProfile& profile) {
+  read_only=false;
   screen = creative_return;
   creative_message.clear();
   editor.start(profile);
@@ -256,6 +261,10 @@ void AppState::leave_editor(const PlayerProfile& profile) {
 void AppState::apply(Action action, const PlayerProfile& profile, Camera* camera) {
   if (screen == Screen::Quit) return;
   if (screen == Screen::Editor) {
+    if (read_only) {
+      if (action==Action::Back) leave_editor(profile);
+      return;
+    }
     if (action == Action::Back) {
       if (editor.panel == BuildPanel::Leave) {
         editor.back();
@@ -340,15 +349,19 @@ void AppState::apply(Action action, const PlayerProfile& profile, Camera* camera
             world_prompt = WorldPrompt::None;
             duplicate_world(worlds_selection - 1);
           } else if (world_manage_choice == 1) {
-            world_prompt = WorldPrompt::Delete;
+            world_prompt = normal.stats(worlds[worlds_selection-1].number).locked()
+                ? WorldPrompt::Unlock : WorldPrompt::Delete;
             world_delete_choice = 1;
           } else {
             world_prompt = WorldPrompt::None;
           }
         } else {
+          const bool unlock=world_prompt==WorldPrompt::Unlock;
           const bool remove = world_delete_choice == 0;
           world_prompt = WorldPrompt::None;
-          if (remove) delete_world(worlds_selection - 1);
+          if (remove && unlock) {
+            creative_message=normal.unlock(worlds[worlds_selection-1].number)?U"已解除锁定":U"清除失败，请检查存档";
+          } else if (remove) delete_world(worlds_selection - 1);
         }
       }
       return;

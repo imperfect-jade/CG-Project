@@ -11,8 +11,16 @@
 
 enum class NormalPage { Entry, SeedEntry, Playing, Paused, Finished, Saves, Review };
 
+struct ChallengeStats {
+  int active=0, finished=0, best=-1, seed_best=-1;
+  std::uint32_t best_seed=0;
+  bool locked() const { return active || finished; }
+};
+
 class NormalFlow {
  public:
+  ChallengeStats stats(int world,std::uint32_t seed=0) const;
+  bool unlock(int world);
   void open_saves(const std::filesystem::path& folder);
   void open_profile(const std::filesystem::path& path);
   const PlayerProfile& profile() const { return profile_; }
@@ -57,7 +65,7 @@ class NormalFlow {
   bool place(const Camera& camera={});
 
  private:
-  void refresh();
+  bool refresh();
   bool save();
   void load(int index);
   std::filesystem::path folder_,slot_;

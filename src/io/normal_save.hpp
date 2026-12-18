@@ -7,6 +7,7 @@ struct SaveEntry {
   std::filesystem::path path;
   std::filesystem::file_time_type time;
   std::uint32_t seed=0;
+  int world=0;
   int score=0, turns=0;
   bool finished=false;
   std::u32string_view error;

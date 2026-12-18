@@ -39,7 +39,11 @@ bool get(std::istream& in, Tile& tile) {
 bool header(std::istream& in, SaveEntry& entry) {
   std::string tag;
   int version;
-  if (!(in>>tag>>version) || tag!="HEX-NORMAL-1") return false;
+  if (!(in>>tag)) return false;
+  if (tag=="HEX-MAP-1") {
+    if (!(in>>entry.world) || entry.world<=0) return false;
+  } else if (tag!="HEX-NORMAL-1") return false;
+  if (!(in>>version)) return false;
   if (version!=normal_rules_version) { entry.error=U"规则版本不匹配"; return false; }
   return bool(in>>entry.seed>>entry.score>>entry.turns>>entry.finished)
       && entry.seed<100000000 && entry.score>=0 && entry.turns>=0;
@@ -71,7 +75,9 @@ bool NormalSave::write(const fs::path& path, const GameSession& g, const Camera&
   auto temp=path;
   temp+=".tmp";
   std::ofstream out(temp);
-  out << "HEX-NORMAL-1 " << normal_rules_version << ' ' << g.seed_ << ' ' << g.score_ << ' '
+  if (g.world_) out<<"HEX-MAP-1 "<<g.world_<<' ';
+  else out<<"HEX-NORMAL-1 ";
+  out << normal_rules_version << ' ' << g.seed_ << ' ' << g.score_ << ' '
       << g.board_.size()-1 << ' ' << !g.current_ << '\n'
       << std::setprecision(std::numeric_limits<float>::max_digits10)
       << c.target[0] << ' ' << c.target[1] << ' ' << c.target[2] << ' ' << c.azimuth << ' ' << c.distance << '\n'
@@ -92,6 +98,10 @@ bool NormalSave::write(const fs::path& path, const GameSession& g, const Camera&
   out << bool(g.next_) << ' ' << g.rewards_.size() << '\n';
   if (g.next_) put(out,*g.next_);
   for (const auto& tile:g.rewards_) put(out,tile);
+  if (g.world_) {
+    for (int id:g.order_) out<<id<<' ';
+    out<<'\n';
+  }
   out.close();
   if (!out) return false;
   fs::rename(temp,path,ec);
@@ -134,6 +144,21 @@ std::u32string_view NormalSave::read(const fs::path& path, GameSession& game, Ca
       entry.finished!=(g.remaining_==0)) return invalid;
   if (next && !get(in,g.next_.emplace())) return invalid;
   for (size_t i=0;i<count;++i) if (!get(in,g.rewards_.emplace_back())) return invalid;
+  if (entry.world) {
+    g.world_=entry.world;
+    const auto total=g.board_.size()+g.remaining_;
+    if (total<challenge_minimum || !g.rewards_.empty() ||
+        g.draw_count_<0 || size_t(g.draw_count_)+g.stock_+1!=total ||
+        g.draw_count_!=entry.turns+int(bool(g.current_))+int(bool(g.next_))) return invalid;
+    for (size_t i=0;i<total;++i) {
+      int id;
+      if (!(in>>id) || id<0 || id>=base_template_count+int(landmarks.size())) return invalid;
+      if (i<g.board_.size() && g.board_[i].tile.template_index!=id) return invalid;
+      g.order_.push_back(id);
+    }
+    if ((g.current_ && g.current_->template_index!=g.order_[g.board_.size()]) ||
+        (g.next_ && g.next_->template_index!=g.order_[g.draw_count_])) return invalid;
+  }
   if (!(in>>std::ws).eof()) return invalid;
   camera=c;
   game=std::move(g);

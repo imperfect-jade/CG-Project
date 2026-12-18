@@ -1,5 +1,6 @@
 #pragma once
 #include "creative.hpp"
+#include "normal_flow.hpp"
 
 #include <filesystem>
 #include <string>
@@ -7,7 +8,7 @@
 
 enum class Screen { Menu, Normal, Creative, Worlds, Editor, Settings, Music, Controls, Materials, Collection, Quit };
 enum class Action { Left, Right, Confirm, Back };
-enum class WorldPrompt { None, Manage, Delete };
+enum class WorldPrompt { None, Manage, Delete, Unlock };
 
 struct AppState {
   Screen screen = Screen::Menu;
@@ -16,6 +17,8 @@ struct AppState {
   int settings_selection = 0; // Music, materials, controls, developer mode
   int collection_selection = 0;
   int creative_selection = 0; // Continue (when available), New world, My worlds
+  NormalFlow normal;
+  bool read_only=false;
   Creative editor;
   std::filesystem::path creative_folder;
   std::vector<CreativeMapEntry> worlds;
